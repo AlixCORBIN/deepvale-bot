@@ -72,3 +72,7 @@ Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface a
   `bridge/control/` et `operator_notes.md` (en-tête seul) créés dans le dossier d'exécution. 12 tests verts.
 - 2026-12-16 12:50 Étape 4 (proxy) préparée, pas appliquée : en attente de l'accord d'Alix. Lien noVNC ajouté dans
   la page (affiché seulement en HTTPS).
+- 2026-12-16 12:42 Étape 4 appliquée (accord d'Alix) : / vers l'interface web, /vnc/ vers noVNC, derrière le SSO.
+  Service web ajouté au réseau du proxy (surcharge locale). Premier essai retiré après 11 s : des `handle` placés après
+  le snippet SSO (un `route`) passaient avant la vérification ; corrigé en les mettant dans un `route`. Vérifié :
+  401 sans session sur tous les chemins, redirection vers la connexion pour un navigateur, autres sous-domaines inchangés.
