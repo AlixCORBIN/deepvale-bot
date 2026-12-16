@@ -25,6 +25,7 @@ mine_timeout_s: 120
 mine_shift: [[60, -20], [-60, 20], [40, 30], [-40, -30]]
 
 route_rounds: 14
+platform_board_dy: 120   # tableau plus de 120 px au-dessus du personnage = on est sur la plateforme
 zoom_out_clicks: 25       # molette vers le bas : dézoom maximal = échelle des templates
 world_map_icon: [1262, 164]
 world_map_homestead: [640, 630]   # tuile THE HOMESTEAD : téléporte au point d'apparition (feu de camp)
