@@ -463,3 +463,13 @@ def clean_text(txt):
         if toks:
             out.append(" ".join(toks))
     return "  ".join(out)
+
+
+def browser_crash_page(img):
+    """Page « Aw, Snap! » de Chromium : écran presque entièrement blanc avec le bouton bleu Reload à droite."""
+    small = cv2.resize(img, (128, 72), interpolation=cv2.INTER_AREA)
+    white = float((small.min(axis=2) > 235).mean())
+    if white < 0.9:
+        return False
+    btn = img[352:380, 860:935].reshape(-1, 3).mean(0)          # BGR
+    return btn[0] > 150 and btn[2] < 90                       # bleu

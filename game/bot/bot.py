@@ -523,6 +523,20 @@ class Bot:
     def handle_menus(self, img):
         """Gère titre / connexion / choix du serveur / chargement. True si on n'est pas en jeu."""
         import login  # templates de guard (lecture seule) ; aucune saisie ici
+        if vision.browser_crash_page(img):
+            # « Aw, Snap! » : l'onglet du jeu a planté (vu le 2026-12-16 21:13, manque de mémoire dans le conteneur).
+            self.was_in_game = False
+            self.location = "menu"
+            event("BROWSER_CRASH")
+            try:
+                os.makedirs("/data/screenshots/exits", exist_ok=True)
+                cv2.imwrite(f"/data/screenshots/exits/{time.strftime('%m%d_%H%M%S')}_crash.jpg", img,
+                            [cv2.IMWRITE_JPEG_QUALITY, 85])
+            except OSError:
+                pass
+            inp.click(*CFG.get("crash_reload_xy", (898, 365)))
+            time.sleep(8)
+            return True
         k = login.screen_kind(img)
         joining = login.score(img, "joining") >= 0.85
         if (joining or k != "other") and self.was_in_game:
