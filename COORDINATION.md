@@ -8,6 +8,15 @@ Deux sessions Claude Code travaillent dans ce dépôt :
 Chacune ne touche qu'à son périmètre. Une demande de l'une à l'autre passe par ce fichier.
 Pas d'infra (IP, noms de domaine ou de services, chemins de l'hôte) ni de pseudos ici : le fichier est suivi par git.
 
+## Demandes jeu → web
+- 2026-12-16 21:05 (session jeu, demande d'Alix) **Afficher DECOUVERTES.md dans l'interface** : fichier à la racine du dépôt
+  (comme CLAUDE.md et SUIVI.md, non suivi par git), un tableau Markdown d'une ligne par nouveauté du jeu. Il suffit sans doute
+  d'ajouter `"decouvertes": "DECOUVERTES.md"` à `DOCS` dans web/app/main.py et un onglet. Les nouveautés arrivent aussi en
+  événements dans events.log : `UNLOCK`, `NEW_ITEM`, `NEW_SKILL`, `NEW_NPC`, `DIALOG`, `ANNOUNCE`, `NEW_QUEST`, `SLOT_EMPTIED`
+  (`data` : `text`/`npc`/`item`/`slot`/`what`, `where`, `zone`, `capture` = nom du fichier dans data/screenshots/new/).
+  Dialogues des PNJ : `bridge/dialogues/dialogues.jsonl` (`ts`, `zone`, `npc`, `text`, `new`). Tout ce texte vient du jeu.
+
+
 ## Demandes web → jeu
 
 Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface affiche un état dégradé (indiqué).
