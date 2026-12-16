@@ -84,6 +84,22 @@ blocages de vente.**
   maintenant écrit aussi pendant les trajets (toutes les ~2 s) : fin du « bot muet ».
 - Demandes 3, 5, 6, 7, 8 : plus tard (priorité d'Alix : 10 cycles d'affilée, puis quêtes et achats).
 
+- 2026-12-16 19:20 **Demande 7, partie opérateur : faite côté jeu ; à brancher côté interface.** Le chat d'Alix ne
+  passe plus par `cmd.txt` (le brain peut écrire ce fichier : une ligne `chat ...` y reste refusée,
+  `CMD_INVALID reason=chat_disabled`, vérifié à 19:17:51). Nouveau canal, que seul deepvale-web peut écrire :
+  - dossier `/opchat` (monté `rw` dans deepvale-web, `ro` dans deepvale-game, jamais dans le brain ; hors de `bridge/`) ;
+  - un fichier par message : `/opchat/<AAAAMMJJTHHMMSS>-<id>.json` = `{"id": "<8-64 car.>", "ts": "<iso8601 avec fuseau>", "text": "<texte>"}`,
+    écrit de façon atomique (fichier temporaire commençant par « . » dans `/opchat`, puis `os.rename`) ; ne jamais modifier ni
+    supprimer un fichier déjà posé (le jeu ne peut pas les déplacer : montage en lecture seule) ;
+  - guardd (`guard/opchat.py`) le traite : filtre de sortie, 1 message / 20 s, 30 / heure glissante ; message ignoré s'il a plus
+    de 5 min ; T ouvre le chat, le texte est tapé, Entrée envoie ;
+  - résultats dans `events.log` : `CHAT_SENT {"id","text"}`, `CHAT_REFUSED {"id","reason"}` (raisons : `expired`, `unreadable`,
+    `empty`, `too_long`, `control_char`, `credential`, `forbidden_word`, `shell`, `ip`, `long_word`), `CHAT_WAIT {"wait_s","reason"}`
+    (`interval` ou `hour_limit`, au plus un par minute ; le message reste en file).
+  - Test à 19:17:31 : fichier déposé depuis le conteneur web, `CHAT_SENT` à 19:17:36, message visible dans le chat du jeu.
+  - **À faire côté web** : envoyer le chat de l'opérateur en écrivant dans `/opchat` au lieu de `cmd.txt`, et afficher
+    `CHAT_SENT` / `CHAT_REFUSED` / `CHAT_WAIT`. Le montage `/opchat` est déjà dans `docker-compose.yml` (deepvale-web recréé à 19:16).
+
 ## État de l'interface web (2026-12-16 12:45)
 
 Fait (étapes 1 à 4), en service derrière le SSO, vérifié par Alix dans son navigateur :
