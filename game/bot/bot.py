@@ -253,6 +253,15 @@ class Bot:
             self.state = s
             self.state_t0 = time.time()
 
+    PAUSE_FLAG = "/tmp/bot_paused"
+
+    def unpause(self):
+        self.paused, self.problem = False, None
+        try:
+            os.remove(self.PAUSE_FLAG)
+        except OSError:
+            pass
+
     def pause(self, problem=None, ev=None, **data):
         inp.release_all()
         try:
@@ -261,6 +270,11 @@ class Bot:
             pass
         self.paused = True
         self.problem = problem
+        try:
+            with open(self.PAUSE_FLAG, "w") as f:
+                f.write(problem or "pause")
+        except OSError:
+            pass
         if ev:
             event(ev, **data)
         self.set_state("PAUSED")
@@ -294,14 +308,15 @@ class Bot:
             if op == "pause" and not a:
                 self.pause("commande pause")
             elif op == "resume" and not a:
-                self.paused, self.problem, self.fails = False, None, 0
+                self.unpause()
+                self.fails = 0
                 self.set_state("IDLE")
             elif op == "reload" and not a:
                 log("reload : redémarrage du processus du bot")
                 inp.release_all()
                 sys.exit(0)
             elif op == "state" and len(a) == 1 and a[0] in ("IDLE", "GO_FIELD", "MINE", "GO_SELL", "SELL"):
-                self.paused, self.problem = False, None
+                self.unpause()
                 self.set_state(a[0])
             elif op == "hold" and len(a) == 2 and a[1].isdigit() and int(a[1]) <= 5000:
                 inp.hold(a[0], int(a[1]))
@@ -312,7 +327,7 @@ class Bot:
             elif op == "wait" and len(a) == 1 and a[0].isdigit() and int(a[0]) <= 30000:
                 time.sleep(int(a[0]) / 1000)
             elif op == "move_to" and len(a) == 1 and a[0] in ("field", "sell"):
-                self.paused, self.problem = False, None
+                self.unpause()
                 self.set_state("GO_FIELD" if a[0] == "field" else "GO_SELL")
             elif op == "snap" and len(a) == 1 and a[0].replace("_", "").replace("-", "").isalnum():
                 if not os.path.exists("/tmp/guard/typing"):
@@ -641,6 +656,8 @@ class Bot:
             return
         if self.paused:
             self.grab()
+            if time.time() - self._status_t > 2:
+                self.write_status()          # l'interface doit voir la pause
             time.sleep(1)
             return
         img = self.grab()
@@ -714,6 +731,11 @@ def main():
     os.makedirs(BRIDGE, exist_ok=True)
     bot = Bot()
     event("STARTED", version=bot.version)
+    if os.path.exists(Bot.PAUSE_FLAG):
+        # Le processus précédent était en pause (reload, plantage) : on le reste jusqu'à « resume ».
+        bot.paused, bot.problem = True, open(Bot.PAUSE_FLAG).read().strip() or "pause"
+        bot.set_state("PAUSED")
+        log(f"reprise en pause ({bot.problem})")
     while True:
         try:
             bot.tick()
