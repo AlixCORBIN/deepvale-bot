@@ -1,0 +1,126 @@
+"""Quêtes « remplir N sacs dans un champ » : trajets vers les champs de quête (repris de tools/quest_field.py).
+
+Commande (cmd.txt) : `quest_field <quartz|emerald|prism> <n_sacs>`, `quest_stop`.
+Chaque tour : vente (si le sac n'est pas vide), trajet vers le champ, minage d'un sac. Le bot écrit l'état de la
+quête dans status.json (`quest`) et des événements QUEST_START, QUEST_BAG, QUEST_FAIL, QUEST_DONE, QUEST_ABORT.
+Mesures de jour (2026-12-16) : quartz ~2 min 20 par sac, émeraude ~3 min, Prism ~105 s (pont puis escaliers).
+De nuit, les repères du pont et des escaliers ne sont pas reconnus : les trajets Prism et émeraude échouent.
+"""
+import time
+
+import input as inp
+import nav
+import vision as v
+
+FIELDS = ("quartz", "emerald", "prism")
+TO_FLINT = ((67, -159), (-60, -150), (-300, 0), (-400, -100))
+
+
+def _q(_m):
+    return None
+
+
+def dense_color(field):
+    """Couleur qui définit la zone dense du champ (le Prism mélange les trois)."""
+    return "any" if field == "prism" else field
+
+
+def go_deep(b, color):
+    """Avance vers le centre de masse du champ, d'au plus 160 px (les bords sont bordés de décor)."""
+    p = v.field_centroid(b.grab(), color)
+    if p is None:
+        return
+    dx, dy = p[0] - v.CHAR[0], p[1] - v.CHAR[1]
+    n = max(1.0, (dx * dx + dy * dy) ** 0.5)
+    k = min(1.0, 160 / n)
+    nav.goto(dx * k, dy * k, tol=15, max_steps=20, log=_q)
+
+
+def enter_field(b, color, tries=4):
+    """Rejoint la zone dense du champ la plus proche (les gros cristaux décoratifs isolés ne comptent pas)."""
+    for _ in range(tries):
+        time.sleep(0.35)
+        img = b.grab()
+        if v.field_ratio(img, color) >= 0.12:
+            return True
+        p = v.field_direction(img, color, min_density=0.18)
+        if p is None:
+            return False
+        dx, dy = p[0] - v.CHAR[0], p[1] - v.CHAR[1]
+        if abs(dx) < 40 and abs(dy) < 40:
+            return True
+        k = 1 + 40 / max(1, (dx * dx + dy * dy) ** 0.5)          # 40 px plus loin, dans le champ
+        nav.goto(dx * k, dy * k, tol=12, max_steps=20, log=_q)
+    img = b.grab()
+    if v.field_ratio(img, color) >= 0.12:
+        return True
+    p = v.field_direction(img, color, min_density=0.18)
+    return p is not None and abs(p[0] - v.CHAR[0]) < 60 and abs(p[1] - v.CHAR[1]) < 60
+
+
+def route_quartz(b):
+    b.go_home("anneau")
+    for dx, dy in TO_FLINT + ((-500, -60),):
+        nav.goto(dx, dy, log=_q)
+    ok = enter_field(b, "quartz")
+    go_deep(b, "quartz")
+    return ok, None if ok else "champ de quartz non trouvé"
+
+
+def route_emerald(b):
+    b.go_home("terrasse")
+    for dx, dy in TO_FLINT:
+        nav.goto(dx, dy, log=_q)
+    for dx, dy in ((-40, -70),) * 8:      # remonter le chemin jusqu'à voir les escaliers en entier
+        if v.find(b.grab(), "stairs", 0.85)[0] is not None:
+            break
+        nav.goto(dx, dy, log=_q)
+    pos = v.find(b.grab(), "stairs", 0.8)[0]
+    if pos is not None and v.CHAR[0] - pos[0] > 60 and v.CHAR[1] - pos[1] < 100:
+        b.servo("stairs", (140, 140), 0.8, tol=20)     # à droite des escaliers : passer par le chemin
+    if not b.servo("stairs", (38, 140), 0.8, tol=30):
+        return False, "escaliers de la terrasse non atteints"
+    for _ in range(3):
+        inp.hold("w", 500)
+        inp.hold("a", 200)
+    for _ in range(3):
+        inp.hold("d", 400)
+        inp.hold("w", 300)
+    inp.hold("w", 800)
+    for dx, dy in ((-150, -100), (-250, -120)):
+        nav.goto(dx, dy, log=_q)
+    ok = enter_field(b, "emerald")
+    go_deep(b, "emerald")
+    return ok, None if ok else "champ d'émeraudes non trouvé"
+
+
+def route_prism(b):
+    """Point d'apparition -> pont à l'est -> chemin entre l'île et la falaise -> escaliers nord -> plateau du Prism."""
+    b.go_home("prisme")
+    for _ in range(3):           # depuis l'apparition, le pont est au bord de l'écran, sous les icônes
+        if v.find(b.grab(), "bridge_e", 0.85)[0] is not None:
+            break
+        nav.goto(200, -50, log=_q)
+    b.servo("bridge_e", (-200, -10), 0.75, tol=30)              # sur le chemin de terre, à l'ouest du pont
+    bridge_ok = (b.servo("bridge_e", (-50, 10), 0.75, tol=20)   # entrée ouest du pont
+                 and b.servo("bridge_e", (110, 10), 0.75, tol=20)       # sur le pont, côté est
+                 and b.servo("bridge_e", (390, -10), 0.75, tol=25))     # chemin au nord-est du pont
+    for dx, dy in ((80, -110), (60, -150)):
+        nav.goto(dx, dy, log=_q)
+    for _ in range(4):
+        if v.find(b.grab(), "stairs_n", 0.85)[0] is not None:
+            break
+        nav.goto(-40, -100, log=_q)
+    b.servo("stairs_n", (-30, 135), 0.8, tol=25)          # sur le chemin, sous les escaliers
+    if not b.servo("stairs_n", (-110, 75), 0.8, tol=15):  # marche du bas
+        return False, "escaliers nord non atteints" + ("" if bridge_ok else " (pont non atteint)")
+    for _ in range(4):
+        nav.step("up+right", 500)
+    nav.step("up", 600)
+    for dx, dy in ((-60, -130), (-150, -120)):
+        nav.goto(dx, dy, log=_q)
+    ok = enter_field(b, "any")
+    return ok, None if ok else "plateau du Prism : champ non trouvé"
+
+
+ROUTES = {"quartz": route_quartz, "emerald": route_emerald, "prism": route_prism}

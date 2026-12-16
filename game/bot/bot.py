@@ -25,6 +25,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
 import novelty  # noqa: E402
+import quests  # noqa: E402
 import nav  # noqa: E402
 import vision  # noqa: E402
 
@@ -135,6 +136,8 @@ class Bot:
         self.spiral_i = 0
         self.homes = 0
         self.mine_color = CFG.get("mine_color", "amethyst")
+        self.dense_color = None              # quête : ne miner que dans la zone dense du champ
+        self.quest = self.load_quest()
         self.stuck_times = []
         self.was_in_game = False
         self.lost_snaps = 0
@@ -230,7 +233,7 @@ class Bot:
             "bag_pct": self.bag_pct, "money": self.money, "location_guess": self.location,
             "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
             "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
-            "cpu_pct": cpu, "load_avg": load, "bot_version": self.version,
+            "cpu_pct": cpu, "load_avg": load, "bot_version": self.version, "quest": self.quest,
         })
 
     def abort_reason(self):
@@ -335,6 +338,84 @@ class Bot:
         except OSError:
             pass
 
+    # ------------------------------------------------------------ quêtes « N sacs dans un champ »
+    QUEST_PATH = os.path.join(BRIDGE, "quest.json")
+
+    def load_quest(self):
+        """Quête en cours (survit à un reload) : bridge/quest.json."""
+        try:
+            with open(self.QUEST_PATH, encoding="utf-8") as f:
+                q = json.load(f)
+            return q if isinstance(q, dict) and q.get("field") in quests.FIELDS else None
+        except (OSError, ValueError):
+            return None
+
+    def save_quest(self):
+        try:
+            if self.quest:
+                write_json_atomic(self.QUEST_PATH, self.quest)
+            elif os.path.exists(self.QUEST_PATH):
+                os.remove(self.QUEST_PATH)
+        except OSError:
+            pass
+
+    def quest_round(self):
+        """Un tour de quête : vente si besoin, trajet vers le champ, minage d'un sac. Mesures dans QUEST_BAG."""
+        q = self.quest
+        field = q["field"]
+        t0 = time.time()
+        step, why = None, None
+        if (self.bag_pct or 0) > 0:
+            self.set_state("GO_SELL")
+            if not (self.go_sell() and self.sell()):
+                step, why = "vente", "vente sans effet"
+        t1 = time.time()
+        if step is None and not self.paused:
+            self.set_state("GO_FIELD")
+            ok, why = quests.ROUTES[field](self)
+            if not ok:
+                step = "trajet"
+        t2 = time.time()
+        if step is None and not self.paused:
+            self.set_state("MINE")
+            self.mine_color, self.dense_color = "any", quests.dense_color(field)
+            try:
+                r = self.mine()
+            finally:
+                self.mine_color, self.dense_color = CFG.get("mine_color", "amethyst"), None
+            if r is None:                   # pause ou commande pendant le minage
+                return
+            if not r:
+                step, why = "minage", "délai dépassé"
+        t3 = time.time()
+        if self.paused or self.quest is not q:
+            return                          # interrompu (pause, quest_stop) : le tour ne compte pas
+        timing = {"sell_s": round(t1 - t0), "route_s": round(t2 - t1), "mine_s": round(t3 - t2)}
+        if step is None:
+            q["done"] += 1
+            q["fails"] = 0
+            q["last"] = {"ok": True, **timing}
+            event("QUEST_BAG", field=field, done=q["done"], n=q["n"], **timing)
+        else:
+            q["fails"] += 1
+            q["last"] = {"ok": False, "step": step, "why": why, **timing}
+            event("QUEST_FAIL", field=field, step=step, why=why, fails=q["fails"], **timing)
+            try:
+                os.makedirs("/data/screenshots/quest_fail", exist_ok=True)
+                cv2.imwrite(f"/data/screenshots/quest_fail/{time.strftime('%m%d_%H%M%S')}_{field}_{step}.jpg",
+                            self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            except OSError:
+                pass
+        if q["done"] >= q["n"]:
+            event("QUEST_DONE", field=field, done=q["done"], n=q["n"], started=q["started"])
+            self.quest = None
+        elif q["fails"] >= 3:
+            event("QUEST_ABORT", reason="3 échecs de suite", field=field, done=q["done"], n=q["n"])
+            self.quest = None
+        self.save_quest()
+        self.set_state("IDLE")
+        self.write_status()
+
     PAUSE_FLAG = "/tmp/bot_paused"
 
     def unpause(self):
@@ -413,6 +494,20 @@ class Bot:
             elif op == "snap" and len(a) == 1 and a[0].replace("_", "").replace("-", "").isalnum():
                 if not os.path.exists("/tmp/guard/typing"):
                     cv2.imwrite(f"/data/screenshots/{a[0]}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            elif op == "quest_field" and len(a) == 2 and a[0] in quests.FIELDS and a[1].isdigit() \
+                    and 1 <= int(a[1]) <= 50:
+                self.quest = {"field": a[0], "n": int(a[1]), "done": 0, "fails": 0, "started": now_iso(),
+                              "last": None}
+                self.save_quest()
+                event("QUEST_START", field=a[0], n=int(a[1]))
+                self.unpause()
+                self.set_state("IDLE")
+            elif op == "quest_stop" and not a:
+                if self.quest:
+                    event("QUEST_ABORT", reason="quest_stop", **{k: self.quest[k] for k in ("field", "n", "done")})
+                self.quest = None
+                self.save_quest()
+                self.set_state("IDLE")
             elif op == "chat":
                 # Jamais depuis cmd.txt (le brain peut l'écrire). Le chat de l'opérateur passe par /opchat,
                 # que seule l'interface web peut écrire, puis par guardd (voir guard/opchat.py).
@@ -701,6 +796,8 @@ class Bot:
                     last_slash = 0          # retenter tout de suite après le déplacement
                 continue
             targets = vision.crystal_targets(img, self.mine_color)
+            if self.dense_color:
+                targets = vision.dense_only(img, targets, self.dense_color)
             if not targets:
                 no_target += 1
                 if no_target > 3:
@@ -813,6 +910,9 @@ class Bot:
         if self.paused:
             return
 
+        if self.quest:
+            self.quest_round()
+            return
         if self.state in ("IDLE", "LOGIN_REQUIRED", "UNKNOWN_SCREEN", "STUCK"):
             self.cycle_t0 = self.cycle_t0 or time.time()
             self.set_state("GO_SELL" if (self.bag_pct or 0) >= 100 else "GO_FIELD")
