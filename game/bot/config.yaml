@@ -8,6 +8,7 @@ frame_every_s: 2          # écriture de bridge/frame.jpg
 jpeg_quality: 70
 frozen_frames: 40         # captures identiques d'affilée => écran figé
 max_recoveries: 3
+max_stuck_recoveries_per_hour: 4   # au-delà : pause et alerte (STUCK recovered=false)
 render_min_fps: 10        # sous ce rendu (2 mesures d'affilée) : RENDER_SLOW + pause
 render_check_every_s: 120
 camera_settle_s: 0.35

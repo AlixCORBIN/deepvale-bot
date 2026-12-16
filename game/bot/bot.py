@@ -124,6 +124,8 @@ class Bot:
         self._money_seen = []
         self.spiral_i = 0
         self.homes = 0
+        self.stuck_times = []
+        self.was_in_game = False
         self.lost_snaps = 0
         self.render_fps, self.render_t, self.render_slow = None, 0, 0
         nav.ABORT = self.abort_reason
@@ -330,6 +332,16 @@ class Bot:
         import login  # templates de guard (lecture seule) ; aucune saisie ici
         k = login.screen_kind(img)
         joining = login.score(img, "joining") >= 0.85
+        if (joining or k != "other") and self.was_in_game:
+            # Sortie de jeu inattendue (expulsion ? coupure ?) : garder l'écran pour l'analyser.
+            self.was_in_game = False
+            try:
+                os.makedirs("/data/screenshots/exits", exist_ok=True)
+                cv2.imwrite(f"/data/screenshots/exits/{time.strftime('%m%d_%H%M%S')}_{k}.jpg", img,
+                            [cv2.IMWRITE_JPEG_QUALITY, 85])
+            except OSError:
+                pass
+            event("LEFT_GAME", screen=("joining" if joining else k))
         if joining:
             self.location = "loading"
             time.sleep(3)
@@ -593,8 +605,23 @@ class Bot:
         self.fails += 1
         log(f"échec {what} ({self.fails}/{CFG['max_recoveries']})")
         if self.fails >= CFG["max_recoveries"]:
-            self.pause(f"STUCK: {what}", "STUCK", where=what, state=self.state)
-            self.set_state("STUCK")
+            now = time.time()
+            self.stuck_times = [t for t in self.stuck_times if now - t < 3600] + [now]
+            if len(self.stuck_times) > CFG["max_stuck_recoveries_per_hour"]:
+                # Trop de blocages dans l'heure : vrai problème, on s'arrête et on attend.
+                self.pause(f"STUCK: {what}", "STUCK", where=what, state=self.state, recovered=False)
+                self.set_state("STUCK")
+                return
+            # Récupération automatique : téléportation au point d'apparition, puis reprise du cycle.
+            event("STUCK", where=what, state=self.state, recovered=True,
+                  recoveries_last_hour=len(self.stuck_times))
+            inp.release_all()
+            self.fails = 0
+            try:
+                self.go_home("STUCK")
+            except nav.Aborted:
+                pass
+            self.set_state("IDLE")
 
     def tick(self):
         self.read_commands()
@@ -619,6 +646,7 @@ class Bot:
                 self.pause("écran inconnu", "UNKNOWN_SCREEN")
             time.sleep(1)
             return
+        self.was_in_game = True
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct
