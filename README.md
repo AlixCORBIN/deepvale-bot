@@ -124,9 +124,12 @@ Copier ensuite les découpes de `data/screenshots/` vers `guard/templates/`.
 
 ## Limites connues
 
-- **Sans GPU, le rendu est très lent.** Le monde est en 3D (WebGL). Chromium fait alors le rendu en logiciel
-  (SwiftShader, activé par `--enable-unsafe-swiftshader`) : environ 1,4 image/s sur un i5 de 4 cœurs, avec
-  2 cœurs pleins. C'est trop lent pour jouer : l'accélération par iGPU est en cours d'essai.
+- **Sans GPU, le rendu est très lent.** Le monde est en 3D (WebGL). En rendu logiciel (SwiftShader, réglage par
+  défaut), on mesure environ 1,4 image/s sur un i5 de 4 cœurs, avec 2 cœurs pleins : injouable. Avec un iGPU Intel
+  (pilote libre du noyau, rien à installer), on obtient environ 44 images/s pour un cœur. Pour l'activer, passer
+  `/dev/dri/renderD128` au conteneur (`devices:` dans `docker-compose.override.yml`), mettre le gid du groupe
+  `render` dans `RENDER_GID` et, dans `.env` :
+  `CHROME_GL_FLAGS=--use-gl=angle --use-angle=vulkan --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --disable-vulkan-surface --ignore-gpu-blocklist`
 - **Chromium tourne en `--no-sandbox`** : son bac à sable demande des espaces de noms que le seccomp par défaut
   de Docker refuse. C'est compensé par le durcissement du conteneur. Un profil seccomp dédié est à l'étude.
 - **Les templates dépendent de la résolution (1280×720) et de l'interface du jeu.** Une mise à jour du jeu peut

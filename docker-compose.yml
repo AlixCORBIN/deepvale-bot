@@ -19,6 +19,9 @@ services:
       SCREEN_H: ${SCREEN_H:-720}
       BOT_ENABLED: ${BOT_ENABLED:-0}
       TZ: ${TZ:-Europe/Paris}
+      # Rendu WebGL : par défaut logiciel (SwiftShader). Avec un GPU, voir README (Limites connues).
+      CHROME_GL_FLAGS: ${CHROME_GL_FLAGS:-}
+      RENDER_GID: ${RENDER_GID:-}
     ports:
       # noVNC seulement. Par défaut sur la boucle locale ; mettre une IP de réseau privé (VPN) dans .env.
       # Le VNC brut (5900) reste interne au conteneur.

@@ -18,6 +18,8 @@ set -uo pipefail
 
 for _ in $(seq 50); do [ -S /tmp/guard/guard.sock ] && break; sleep 0.1; done
 
-exec setpriv --reuid=1000 --regid=1000 --clear-groups \
+# RENDER_GID (facultatif) : groupe du périphérique GPU /dev/dri/renderD*, gardé pour la session.
+if [ -n "${RENDER_GID:-}" ]; then groups=(--groups "$RENDER_GID"); else groups=(--clear-groups); fi
+exec setpriv --reuid=1000 --regid=1000 "${groups[@]}" \
   --inh-caps=-all --ambient-caps=-all \
   /usr/local/bin/session.sh

@@ -58,7 +58,7 @@ start_chrome() {
     --no-first-run --no-default-browser-check --disable-default-apps \
     --password-store=basic --disable-features=Translate,MediaRouter \
     --hide-crash-restore-bubble --disable-infobars --lang=fr-FR \
-    --use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
+    ${CHROME_GL_FLAGS:---use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist} \
     "$URL"
 }
 keep chromium start_chrome &
