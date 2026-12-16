@@ -4,6 +4,7 @@ sous le seuil, le résultat est « inconnu » (None), jamais « vrai ».
 Coordonnées pour 1280x720. Templates : game/bot/templates/ (non publiés, voir README).
 """
 import os
+import re
 import time
 
 import cv2
@@ -289,17 +290,44 @@ def _load_chat_font():
     return _chat_font
 
 
-def _chat_grid(img, top, ncols=300):
+CHAT_DECOR_HUES = (42, 70)        # herbe et arbres : 68 % des pixels vifs du décor sous le chat (mesuré le 2026-12-17)
+UNK = "\x00"                       # glyphe inconnu pendant le décodage (« ? » en sortie)
+CHAT_PREFIX = re.compile(r"^[A-Z0-9_?]{2,20}: ")
+
+
+def _chat_blocks(img, top, ncols=300):
     hsv = cv2.cvtColor(img[top:top + 14, CHAT_X0:CHAT_X0 + 2 * ncols], cv2.COLOR_BGR2HSV).astype(np.float32)
     blk = hsv.reshape(7, 2, ncols, 2, 3).mean((1, 3))
-    h, s, v = blk[..., 0], blk[..., 1], blk[..., 2]
-    return ((s < 90) & (v > 150)) | ((h >= 18) & (h <= 42) & (s > 60) & (v > 150))
+    return blk[..., 0], blk[..., 1], blk[..., 2]
 
 
-def chat_line(img, top, ncols=300):
-    """Décode une ligne de chat. Renvoie (texte, nb_inconnus, glyphes_inconnus) ; '?' pour un glyphe inconnu."""
-    font = _load_chat_font()
-    g = _chat_grid(img, top, ncols)
+def _chat_grid(img, top, ncols=300, hue=None):
+    """Encre du chat : blanc, gris pâle ou jaune ; plus, si hue est donnée, la couleur vive d'un pseudo (±8)."""
+    h, s, v = _chat_blocks(img, top, ncols)
+    g = ((s < 90) & (v > 150)) | ((h >= 18) & (h <= 42) & (s > 60) & (v > 150))
+    if hue is not None:
+        dh = np.abs(h - hue)
+        g |= (np.minimum(dh, 180 - dh) <= 8) & (s > 60) & (v > 150)
+    return g
+
+
+def _chat_pseudo_hues(img, top, ncols=300, head=110):
+    """Teintes vives candidates pour un pseudo coloré (début de ligne), hors teintes du décor."""
+    h, s, v = _chat_blocks(img, top, ncols)
+    h, s, v = h[:, :head], s[:, :head], v[:, :head]
+    m = (s >= 90) & (v > 150) & ~((h >= 18) & (h <= 42)) & ~((h >= CHAT_DECOR_HUES[0]) & (h <= CHAT_DECOR_HUES[1]))
+    if m.sum() < 8:
+        return []
+    hist = np.bincount((h[m] // 6).astype(int), minlength=31)
+    out = []
+    for b in np.argsort(hist)[::-1][:2]:
+        if hist[b] >= 8:
+            sel = m & ((h // 6).astype(int) == b)
+            out.append(float(np.median(h[sel])))
+    return out
+
+
+def _chat_decode(g, ncols, font):
     col = g.any(0)
     out, unknown, unk_keys, c, last_end = [], 0, [], 0, None
     while c < ncols:
@@ -327,10 +355,30 @@ def chat_line(img, top, ncols=300):
         if best is not None and bd <= 2 and second > bd:
             out.append(best)
         else:
-            out.append("?")
+            out.append(UNK)
             unknown += 1
             unk_keys.append(f"{c - s0}:" + "".join("1" if b else "0" for b in bits))
-    return "".join(out).strip(), unknown, unk_keys
+    words = "".join(out).split(" ")
+    # Débris du décor juste après le fond sombre de la ligne : mots de fin faits seulement d'inconnus et de points.
+    while len(words) > 1 and words[-1] and set(words[-1]) <= set(UNK + ".,'") and UNK in words[-1]:
+        unknown -= words.pop().count(UNK)
+    return " ".join(words).strip().replace(UNK, "?"), unknown, unk_keys
+
+
+def chat_line(img, top, ncols=300):
+    """Décode une ligne de chat. Renvoie (texte, nb_inconnus, glyphes_inconnus) ; '?' pour un glyphe inconnu.
+    Le pseudo est dessiné dans la couleur du joueur : si la lecture de base n'a pas de « PSEUDO: », on essaie
+    les teintes vives du début de ligne et on garde la lecture qui donne un pseudo avec le moins d'inconnus."""
+    font = _load_chat_font()
+    best = _chat_decode(_chat_grid(img, top, ncols), ncols, font)
+    if CHAT_PREFIX.match(best[0]):
+        return best
+    for hue in _chat_pseudo_hues(img, top, ncols):
+        cand = _chat_decode(_chat_grid(img, top, ncols, hue), ncols, font)
+        if CHAT_PREFIX.match(cand[0]) and cand[1] <= max(1, 0.15 * len(cand[0])) and \
+                (not CHAT_PREFIX.match(best[0]) or cand[1] < best[1]):
+            best = cand
+    return best
 
 
 def chat_lines(img, max_lines=10):

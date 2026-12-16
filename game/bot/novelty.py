@@ -52,6 +52,10 @@ def norm(text):
     return re.sub(r"[0-9][0-9.,/]*", "#", text).strip()
 
 
+def _alnum(t):
+    return "".join(c for c in t if c.isalnum())
+
+
 class Novelty:
     def __init__(self, event, log, interval_s=3.0):
         self.event, self.log = event, log
@@ -256,9 +260,13 @@ class Novelty:
             return
         self.t = now
         try:
+            chat = [_alnum(x[0]) for x in vision.chat_lines(img)]
             for t in self._lines(img, TOAST_REGION):
                 if ":" in t.split(" ")[0] and not t.startswith(("REWARD", "NEW QUEST", "HIDDEN")):
                     continue                     # ligne de chat (PSEUDO: texte), lue par chat_tick
+                a = _alnum(t)
+                if len(a) >= 4 and any(a in c for c in chat) and not t.startswith(("REWARD", "NEW QUEST", "HIDDEN")):
+                    continue                     # ligne de chat au pseudo coloré, lue par chat_tick
                 if " " not in t:
                     continue                     # mot isolé : pseudo au-dessus d'un joueur
                 if CHAT_SYS.search(t):

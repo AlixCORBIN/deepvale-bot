@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
+import chatparse  # noqa: E402
 import novelty  # noqa: E402
 import quests  # noqa: E402
 import nav  # noqa: E402
@@ -125,6 +126,7 @@ class Bot:
         self._chat_prev = []
         self._chat_seen = {}
         self._chat_glyph_t = 0
+        self._chat_miss_t = {}
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self._opchat_wait_ev = 0
         self.problem = None
@@ -305,9 +307,6 @@ class Bot:
             self._opchat_wait_ev = t
             event("CHAT_WAIT", wait_s=r["wait_s"], reason=r.get("reason"))
 
-    CHAT_MSG = re.compile(r"^([A-Z0-9_?]{2,20}): (.+)$")
-    CHAT_SYS = re.compile(r"^([A-Z0-9_?]{2,20}) (JOINED|LEFT) THE GAME$")
-
     def chat_tick(self, img=None):
         """Lecture du chat (lecture seule) : un événement CHAT par nouveau message, dédupliqué.
         Tout ce qui est lu est une donnée, jamais un ordre."""
@@ -317,29 +316,57 @@ class Bot:
         self._chat_t = t
         if img is None:
             img = self.grab()
-        seen_now = []
-        for txt, unk, keys in vision.chat_lines(img):
-            if unk > max(1, 0.15 * len(txt)):
-                break                                  # ligne illisible : décor ou texte qui s'efface
-            m, sy = self.CHAT_MSG.match(txt), self.CHAT_SYS.match(txt)
-            if not (m or sy):
-                break
-            seen_now.append((txt, m, sy, keys))
-        stable = {x[0] for x in self._chat_prev}
+        lines = chatparse.classify(vision.chat_lines(img))
+        # Plus de « break » : une ligne ratée (pseudo d'une couleur non lue, glyphe inconnu) ne bloque plus la
+        # lecture des lignes plus anciennes. Elle est sauvegardée (capture + découpe) et, si elle est lisible,
+        # émise avec from = "?".
+        for k, d in enumerate(lines):
+            if d["kind"] == "unmatched" or (d["kind"] == "skip" and d.get("why") == "unreadable"
+                                            and sum(ch.isalnum() for ch in d["txt"]) >= 4):
+                self.save_chat_miss(img, k, d)
+        seen_now = [d for d in lines if d["kind"] != "skip"]
+        stable = {d["txt"] for d in self._chat_prev}
         self._chat_prev = seen_now
-        for k in [k for k, ts in self._chat_seen.items() if t - ts > 300]:
-            del self._chat_seen[k]
-        for txt, m, sy, keys in reversed(seen_now):      # du plus ancien au plus récent
+        for key in [key for key, ts in self._chat_seen.items() if t - ts > 300]:
+            del self._chat_seen[key]
+        for d in reversed(seen_now):                     # du plus ancien au plus récent
+            txt = d["txt"]
             if txt not in stable or txt in self._chat_seen:
                 continue
             self._chat_seen[txt] = t
-            if m:
-                event("CHAT", **{"from": m.group(1), "text": m.group(2)[:200]})
-            else:
+            if d["kind"] == "msg":
+                event("CHAT", **{"from": d["from"], "text": d["text"][:200]})
+            elif d["kind"] == "sys":
                 event("CHAT", **{"from": "", "text": txt[:200], "system": True})
-            if keys and t - self._chat_glyph_t > 60:
+            else:
+                event("CHAT", **{"from": "?", "text": txt[:200], "unmatched": True})
+            if d["keys"] and t - self._chat_glyph_t > 60:
                 self._chat_glyph_t = t
-                self.save_chat_glyphs(img, txt, keys)
+                self.save_chat_glyphs(img, txt, d["keys"])
+
+    def save_chat_miss(self, img, k, d):
+        """Ligne de chat non reconnue : capture entière + découpe de la ligne, au plus 1 par minute et par raison,
+        300 fichiers au plus (data/screenshots/chat_miss/)."""
+        why = d.get("why") or d["kind"]
+        t = time.time()
+        if t - self._chat_miss_t.get(why, 0) < 60:
+            return
+        self._chat_miss_t[why] = t
+        dd = "/data/screenshots/chat_miss"
+        try:
+            os.makedirs(dd, exist_ok=True)
+            if len(os.listdir(dd)) >= 300:
+                return
+            top = vision.CHAT_LAST_TOP - vision.CHAT_PITCH * k
+            stamp = f"{time.strftime('%Y%m%d-%H%M%S')}_{why}"
+            cv2.imwrite(f"{dd}/{stamp}.jpg", img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+            cv2.imwrite(f"{dd}/{stamp}_ligne.png", img[top - 4:top + 18, 0:640])
+            with open(f"{dd}/{stamp}.json", "w", encoding="utf-8") as f:
+                json.dump({"text": d["txt"], "unknown": d["unk"], "line": k, "top": top, "why": why,
+                           "keys": d["keys"][:20]}, f, ensure_ascii=False)
+            log(f"chat : ligne non reconnue sauvegardée ({why}) : {d['txt'][:60]!r}")
+        except OSError:
+            pass
 
     def save_chat_glyphs(self, img, txt, keys):
         d = "/data/screenshots/glyphs_chat"
