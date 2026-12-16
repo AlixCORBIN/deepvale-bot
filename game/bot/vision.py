@@ -260,3 +260,86 @@ def field_centroid(img, color, min_density=0.12):
     if len(xs) < 500:
         return None
     return int(xs.mean()), int(ys.mean())
+
+
+# ------------------------------------------------------------------ chat (lecture seule)
+# Police bitmap 5x7 du jeu, pixels doublés, chasse variable : 1 pixel de police entre deux lettres, 5-6 pour un
+# espace. Lignes alignées : haut de la dernière ligne à y=592, pas de 20 px vers le haut. Noms en jaune, texte en
+# blanc. Table apprise sur des captures (templates/chat_font.json : « largeur:bits » -> caractère).
+CHAT_X0 = 16
+CHAT_LAST_TOP = 592
+CHAT_PITCH = 20
+_chat_font = None
+
+
+def _load_chat_font():
+    global _chat_font
+    if _chat_font is None:
+        import json
+        try:
+            with open(os.path.join(TPL_DIR, "chat_font.json"), encoding="utf-8") as f:
+                raw = json.load(f)
+        except OSError:
+            raw = {}
+        by_w = {}
+        for k, c in raw.items():
+            w, bits = k.split(":")
+            by_w.setdefault(int(w), []).append((np.array([b == "1" for b in bits]), c))
+        _chat_font = by_w
+    return _chat_font
+
+
+def _chat_grid(img, top, ncols=300):
+    hsv = cv2.cvtColor(img[top:top + 14, CHAT_X0:CHAT_X0 + 2 * ncols], cv2.COLOR_BGR2HSV).astype(np.float32)
+    blk = hsv.reshape(7, 2, ncols, 2, 3).mean((1, 3))
+    h, s, v = blk[..., 0], blk[..., 1], blk[..., 2]
+    return ((s < 90) & (v > 150)) | ((h >= 18) & (h <= 42) & (s > 60) & (v > 150))
+
+
+def chat_line(img, top, ncols=300):
+    """Décode une ligne de chat. Renvoie (texte, nb_inconnus, glyphes_inconnus) ; '?' pour un glyphe inconnu."""
+    font = _load_chat_font()
+    g = _chat_grid(img, top, ncols)
+    col = g.any(0)
+    out, unknown, unk_keys, c, last_end = [], 0, [], 0, None
+    while c < ncols:
+        if not col[c]:
+            c += 1
+            continue
+        s0 = c
+        while c < ncols and col[c]:
+            c += 1
+        if last_end is not None:
+            gap = s0 - last_end
+            if gap > 12:                 # fin de ligne (le reste est du décor)
+                break
+            if gap >= 3:
+                out.append(" ")
+        last_end = c
+        bits = g[:, s0:c].reshape(-1)
+        best, bd, second = None, 99, 99
+        for ref, ch in font.get(c - s0, ()):
+            d = int((ref != bits).sum())
+            if d < bd:
+                best, bd, second = ch, d, bd
+            elif d < second:
+                second = d
+        if best is not None and bd <= 2 and second > bd:
+            out.append(best)
+        else:
+            out.append("?")
+            unknown += 1
+            unk_keys.append(f"{c - s0}:" + "".join("1" if b else "0" for b in bits))
+    return "".join(out).strip(), unknown, unk_keys
+
+
+def chat_lines(img, max_lines=10):
+    """Lignes visibles du chat, de la plus récente (en bas) à la plus ancienne : [(texte, inconnus, clés)]."""
+    lines = []
+    for k in range(max_lines):
+        top = CHAT_LAST_TOP - CHAT_PITCH * k
+        txt, unk, keys = chat_line(img, top)
+        if not txt:
+            break
+        lines.append((txt, unk, keys))
+    return lines

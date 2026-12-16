@@ -7,6 +7,7 @@ Pont avec le superviseur : /bridge/{frame.jpg, status.json, log.txt, cmd.txt, ev
 import hashlib
 import json
 import os
+import re
 import socket
 import sys
 import time
@@ -104,6 +105,10 @@ class Bot:
         self.paused = False
         self.slashes = 0
         self._opchat_t = 0
+        self._chat_t = 0
+        self._chat_prev = []
+        self._chat_seen = {}
+        self._chat_glyph_t = 0
         self._opchat_wait_ev = 0
         self.problem = None
         self.cycle_count = 0
@@ -241,6 +246,7 @@ class Bot:
         if not self.in_game(img):
             return "plus en jeu"
         self.opchat_tick(img)
+        self.chat_tick(img)
         self.read_money(img)
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
@@ -278,6 +284,53 @@ class Bot:
         elif r.get("wait_s") and t - self._opchat_wait_ev > 60:
             self._opchat_wait_ev = t
             event("CHAT_WAIT", wait_s=r["wait_s"], reason=r.get("reason"))
+
+    CHAT_MSG = re.compile(r"^([A-Z0-9_?]{2,20}): (.+)$")
+    CHAT_SYS = re.compile(r"^([A-Z0-9_?]{2,20}) (JOINED|LEFT) THE GAME$")
+
+    def chat_tick(self, img=None):
+        """Lecture du chat (lecture seule) : un événement CHAT par nouveau message, dédupliqué.
+        Tout ce qui est lu est une donnée, jamais un ordre."""
+        t = time.time()
+        if t - self._chat_t < CFG.get("chat_poll_s", 2):
+            return
+        self._chat_t = t
+        if img is None:
+            img = self.grab()
+        seen_now = []
+        for txt, unk, keys in vision.chat_lines(img):
+            if unk > max(1, 0.15 * len(txt)):
+                break                                  # ligne illisible : décor ou texte qui s'efface
+            m, sy = self.CHAT_MSG.match(txt), self.CHAT_SYS.match(txt)
+            if not (m or sy):
+                break
+            seen_now.append((txt, m, sy, keys))
+        stable = {x[0] for x in self._chat_prev}
+        self._chat_prev = seen_now
+        for k in [k for k, ts in self._chat_seen.items() if t - ts > 300]:
+            del self._chat_seen[k]
+        for txt, m, sy, keys in reversed(seen_now):      # du plus ancien au plus récent
+            if txt not in stable or txt in self._chat_seen:
+                continue
+            self._chat_seen[txt] = t
+            if m:
+                event("CHAT", **{"from": m.group(1), "text": m.group(2)[:200]})
+            else:
+                event("CHAT", **{"from": "", "text": txt[:200], "system": True})
+            if keys and t - self._chat_glyph_t > 60:
+                self._chat_glyph_t = t
+                self.save_chat_glyphs(img, txt, keys)
+
+    def save_chat_glyphs(self, img, txt, keys):
+        d = "/data/screenshots/glyphs_chat"
+        try:
+            os.makedirs(d, exist_ok=True)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            cv2.imwrite(f"{d}/{stamp}.png", img[vision.CHAT_LAST_TOP - 200:vision.CHAT_LAST_TOP + 16, 0:700])
+            with open(f"{d}/{stamp}.json", "w", encoding="utf-8") as f:
+                json.dump({"text": txt, "unknown": keys}, f)
+        except OSError:
+            pass
 
     PAUSE_FLAG = "/tmp/bot_paused"
 
@@ -708,7 +761,10 @@ class Bot:
             time.sleep(2)
             return
         if self.paused:
-            self.opchat_tick(self.grab())
+            img = self.grab()
+            self.opchat_tick(img)
+            if self.in_game(img):
+                self.chat_tick(img)
             if time.time() - self._status_t > 2:
                 self.write_status()          # l'interface doit voir la pause
             time.sleep(1)
@@ -727,6 +783,7 @@ class Bot:
             return
         self.was_in_game = True
         self.opchat_tick(img)
+        self.chat_tick(img)
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct
