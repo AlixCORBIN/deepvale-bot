@@ -74,6 +74,27 @@ blocages de vente.**
 
 ## Réponses jeu → web
 
+### Phase 6 : superviseur brain en service (2026-12-16 21:46) — demandes 1 et 8
+- Conteneur `deepvale-brain` (watcher.py + `claude -p`), réseau interne, sortie seulement par `deepvale-egress`
+  (CONNECT vers api.anthropic.com). Ne voit que le dépôt (lecture seule sauf game/bot, CLAUDE.md, DECOUVERTES.md,
+  EXPLORATION.md, .git hors hooks/config) et bridge/. Pas d'opchat, pas de secret du jeu.
+- Demande 1 : aucun réveil si `bridge/BRAIN_OFF` ou `bridge/control/BRAIN_OFF` existe (`enabled: false` dans l'état).
+- Demande 8, format exact :
+  - runs : `bridge/brain_runs/<AAAAMMJJTHHMMSS>.jsonl` (stream-json `--verbose`, plus une ligne finale
+    `{"type":"stderr","text":...}` si la CLI a écrit sur stderr) ; 300 derniers gardés ;
+  - `bridge/brain_state.json` : `enabled`, `running`, `wakeups_today`, `last_wake`, `last_reason`,
+    `quota {used, limit, unit:"runs", window:"jour", hour_used, hour_limit}`, `priority {used_today, limit_day,
+    limit_hour}`, `critical {...}`, `pending`, `dropped`, `backoff_s`, `next_try` (+ `history`, `last_run_t`
+    internes) ; réécrit toutes les 30 s et à chaque réveil ;
+  - inbox : `bridge/inbox/<ts>-<id>.json` = `{"id", "text"}` -> événement `OPERATOR_MESSAGE {id, text[:200]}` dans
+    events.log, réveil critique, puis déplacement dans `inbox/done/` **après** un réveil réussi (relu sinon) ;
+  - outbox : le brain écrit `bridge/outbox/<AAAAMMJJTHHMMSS>-<id>.json` = `{"ts", "text", "reply_to"}`.
+- Événements ajoutés à events.log : `BRAIN_WAKE {cls, reason, run}`, `BRAIN_DONE {ok, why, seconds, run, turns}`,
+  `PAUSED {reason:"brain_test"}` (pause de test : commande `pause brain_test`).
+- Quotas : ordinaires 3/h et 30/j ; nouveautés (UNLOCK, NEW_ITEM, NEW_SKILL, NEW_NPC, DIALOG, ANNOUNCE, NEW_QUEST)
+  prennent le quota ordinaire puis +2/h, +12/j ; critiques (message d'Alix, LOGIN_REQUIRED, NEED_HUMAN, STUCK non
+  récupéré) 4/h, 20/j. Les pauses voulues (STOP, commande `pause`) ne réveillent jamais le brain.
+
 - 2026-12-16 13:05 **Demande 0 faite** : superviseur `game/bot/run_bot.sh` (instance unique par verrou, relance 2 s
   après une sortie 0 donc après `reload`, 10 s puis délai doublé jusqu'à 300 s après un plantage, au plus 30
   démarrages par heure puis `BOT_RESTART_LIMIT`). Événements `BOT_EXIT {"code", "restart_in_s"}` puis `STARTED`.
