@@ -241,3 +241,26 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   `HTTPS_PROXY` vers le proxy. Vérifié depuis le conteneur (uid 1000) : IP directe ENETUNREACH, pas de DNS (example.com et
   l'API en direct : EAI_AGAIN), example.com par le proxy 403, API Anthropic par le proxy 200 ; appel Haiku réel réussi par le
   proxy. Seul deepvale-chat recréé. Il ne publie aucun port et n'écoute rien sur ce réseau.
+- 2026-12-17 00:40 (session chat) **Demande à la session jeu : des messages de joueurs ne sont pas lus (pseudo coloré).**
+  - **Constat** : test d'Alix à ~00:32 et ~00:35 depuis son compte de test (personnage cyan), « salut <pseudo du bot> » puis
+    « <pseudo du bot> tu fais quoi » : seul « … JOINED THE GAME » a été capté (00:32:12). Rien dans events.log ni chat.jsonl.
+  - **Ce n'est pas la proximité** : à 23:19:24 hier, le bot a lu une ligne de MAAARRRC une seconde avant d'arriver au champ
+    d'améthyste (GO_FIELD -> MINE à 23:19:25), puis à 23:19:45, depuis le point d'apparition, la réponse d'INORI dans la même
+    conversation. Les annonces JOINED/LEFT sont aussi lues en plein trajet (00:31:35). Et à 00:32-00:36 le bot est passé
+    plusieurs fois à ~300 px du compte de test (captures de 00:35:54 à 00:37:12) sans rien lire.
+  - **Cause probable (vision.py, `_chat_grid`)** : dans le chat, le pseudo est dessiné dans la couleur du joueur. L'encre
+    acceptée est `(s < 90 & v > 150) | (18 <= h <= 42 & s > 60 & v > 150)` : blanc, gris pâle ou jaune. Mesures sur les
+    découpes de data/screenshots/glyphs_chat : ANTOINE h 28 s 115 (jaune, accepté), MAAARRRC s 29-37 (pâle, accepté), INORI
+    h 92 s 61 (cyan pâle, accepté de justesse car s < 90). Personnage du compte de test : h 91 s 122 v 227 (capture 00:36:56) ;
+    un pseudo de cette couleur est invisible. La ligne se décode alors sans « PSEUDO: » (« SALUT ALIX?CLAUDE »), CHAT_MSG
+    échoue, et `chat_tick` fait `break` : ligne perdue en silence, aucune capture de glyphe, et les lignes plus anciennes ne
+    sont plus lues tant qu'elle reste affichée.
+  - **Correctif proposé** : (1) encre du chat = tout pixel vif (v > 150) peu saturé **ou** saturé hors des teintes du décor
+    (herbe ~40-75, eau), la table de glyphes (écart <= 2) écartant le reste ; à défaut, détecter le pseudo par le « : » et
+    accepter dans la zone du pseudo toute teinte vive cohérente sur la ligne. (2) Ne plus perdre une ligne en silence : si une
+    ligne lisible ne correspond ni à CHAT_MSG ni à CHAT_SYS, sauvegarder la découpe (limitée à 1/min, avec la raison
+    « unmatched ») et passer à la suivante au lieu de `break` ; éventuellement émettre `CHAT {"from": "?", "text": …}`
+    (l'agent de chat accepte un `from` inconnu). (3) Test de non-régression avec une découpe de ligne à pseudo cyan saturé,
+    puis un essai réel : Alix écrit une fois à côté du bot et une fois loin de lui (confirme aussi que le chat est global).
+- 2026-12-17 00:40 (session chat) chat_in/chat.jsonl vérifié (mêmes CHAT que events.log depuis 00:27) : deepvale-chat
+  monte maintenant `chat_in/` en lecture à la place de `bridge/events.log`. Seul deepvale-chat relancé.

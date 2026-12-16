@@ -146,9 +146,8 @@ services:
       # Personnalité (PERSONA.md, hors dépôt ; modèle : chat/PERSONA.example.md). Dossier entier, pour suivre
       # les éditeurs qui remplacent le fichier.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat:/chat:ro
-      # Événements CHAT. Provisoire : fichier seul, qui ne suit pas une rotation de events.log (5 Mo) ;
-      # à remplacer par un dossier dédié (voir COORDINATION.md).
-      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/events.log:/chat_in/events.log:ro
+      # Journal chat dédié écrit par le bot (CHAT, CHAT_SENT, CHAT_REFUSED) : dossier entier, qui suit la rotation.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:ro
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:rw
       # Jeton Claude (root:600) : monté en fichier, lu en root par l'entrypoint, qui passe ensuite en uid 1000.
       - ${DEEPVALE_RUNTIME:-./runtime}/secrets/claude.env:/run/secrets/claude.env:ro
