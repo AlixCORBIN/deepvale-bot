@@ -58,3 +58,4 @@ landmarks:
 # Compétence SLASH (touche 1), apprise de Flint (THREE COLORS) : un sac en ~2 s.
 slash_key: "1"
 slash_wait_s: 2.6
+slash_cooldown_s: 10.5   # recharge du SLASH (10 s mesurées) : on le retente à chaque fin de recharge
