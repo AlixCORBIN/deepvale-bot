@@ -1,0 +1,61 @@
+# Deepvale bot : compose générique. Réglages locaux dans .env (voir .env.example) et, si besoin,
+# docker-compose.override.yml (réseaux d'un reverse proxy, etc.), tous deux ignorés par git.
+name: deepvale
+
+services:
+  game:
+    build:
+      context: ./game
+    image: deepvale-game:0.1.0
+    container_name: deepvale-game
+    hostname: deepvale-game
+    restart: unless-stopped
+    init: true
+    env_file:
+      - ${DEEPVALE_RUNTIME:-./runtime}/secrets/vnc.env     # VNC_PASSWORD (8 caractères max, limite VNC)
+    environment:
+      GAME_URL: ${GAME_URL:-https://deepvale.lvm-labs.com/}
+      SCREEN_W: ${SCREEN_W:-1280}
+      SCREEN_H: ${SCREEN_H:-720}
+      BOT_ENABLED: ${BOT_ENABLED:-0}
+      TZ: ${TZ:-Europe/Paris}
+    ports:
+      # noVNC seulement. Par défaut sur la boucle locale ; mettre une IP de réseau privé (VPN) dans .env.
+      # Le VNC brut (5900) reste interne au conteneur.
+      - "${NOVNC_BIND:-127.0.0.1}:${NOVNC_PORT:-6080}:6080"
+    volumes:
+      - ${DEEPVALE_RUNTIME:-./runtime}/data/chromium-profile:/data/chromium-profile
+      - ${DEEPVALE_RUNTIME:-./runtime}/data/screenshots:/data/screenshots
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/bridge
+      - ./game/bot:/app/bot:ro
+      - ./guard:/opt/guard:ro
+      - ./tools:/app/tools:ro
+      # Identifiants du jeu (root:600) : montés en fichier, jamais en variables (docker inspect les montrerait).
+      # Lus uniquement par guardd, en root au démarrage, avant son passage en uid 1001.
+      - ${DEEPVALE_RUNTIME:-./runtime}/secrets/game.env:/run/secrets/game.env:ro
+      # Mots interdits dans le chat propres à l'installation (un par ligne, mode 644).
+      - ${DEEPVALE_RUNTIME:-./runtime}/secrets/chat_extra.txt:/run/secrets/chat_extra.txt:ro
+    # Démarre en root le temps de lancer guardd, puis session en uid 1000 sans capacité (setpriv).
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    shm_size: 512m
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, CHOWN]
+    security_opt:
+      - no-new-privileges:true
+    cpus: ${GAME_CPUS:-2}
+    mem_limit: ${GAME_MEM:-3g}
+    memswap_limit: ${GAME_MEM:-3g}
+    pids_limit: 512
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 30s
+      timeout: 10s
+      start_period: 40s
+      retries: 3
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

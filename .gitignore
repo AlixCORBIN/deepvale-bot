@@ -1,0 +1,31 @@
+# Config et secrets locaux
+.env
+*.env
+!.env.example
+secrets/
+docker-compose.override.yml
+.gitleaks.local.toml
+
+# Données d'exécution
+runtime/
+bridge/
+data/
+brain_runs/
+*.log
+logs/
+
+# Captures du jeu et templates (pas publiés sans l'accord du dev du jeu)
+guard/templates/
+game/bot/templates/
+screenshots/
+*.jpg
+*.png
+
+# Mémoire et suivi vivants (pseudos, incidents) : voir CLAUDE.example.md
+CLAUDE.md
+SUIVI.md
+
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
