@@ -531,6 +531,7 @@ class Bot:
         L = CFG["landmarks"]
         self.ensure_zoom()
         teleported = False
+        blind_done = False
         for _ in range(CFG["route_rounds"]):
             img = self.grab()
             if self.in_field(img):
@@ -543,9 +544,14 @@ class Bot:
             # Sur la plateforme, le tableau est ~200 px au-dessus du personnage ; au point d'apparition, à côté.
             at_platform = "board" in seen and vision.CHAR[1] - seen["board"][1] > CFG["platform_board_dy"]
             if "board" in seen and (not at_platform or teleported):
-                self.servo("board", L["board_to_mid"], L["board_thr"])
+                at_mid = self.servo("board", L["board_to_mid"], L["board_thr"])
                 if "stones" not in self.see(self.grab()):
-                    self.legs([tuple(L["mid_nudge_field"])])
+                    if at_mid and not blind_done:
+                        blind_done = True          # nuit : gué invisible, trajet à l'aveugle depuis M
+                        log("gué non reconnu depuis M : trajet à l'aveugle")
+                        self.legs([tuple(v) for v in L["mid_to_field_blind"]])
+                    else:
+                        self.legs([tuple(L["mid_nudge_field"])])
                 continue
             if at_platform:
                 # Trajet à pied depuis la plateforme peu fiable (mesuré) : départ du point d'apparition,

@@ -51,6 +51,9 @@ landmarks:
   field_to_stones: [-200, 0]
   mid_nudge_sell: [-60, 60]     # depuis M, un peu vers le tableau
   mid_nudge_field: [120, -120]  # depuis M, un peu vers le gué
+  # De nuit les pierres du gué ne sont pas toujours reconnues (ombre) mais le tableau l'est : depuis M, trajet
+  # à l'aveugle vers le bout ouest du gué (M + stones_to_mid inversé + stones_west), puis dans le champ.
+  mid_to_field_blind: [[150, -200], [170, 10]]
 
 # Compétence SLASH (touche 1), apprise de Flint (THREE COLORS) : un sac en ~2 s.
 slash_key: "1"
