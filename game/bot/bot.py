@@ -59,11 +59,25 @@ def log(msg):
         f.write(line + "\n")
 
 
+CHAT_IN = os.environ.get("CHAT_IN_DIR", "/chat_in")
+CHAT_KINDS = ("CHAT", "CHAT_SENT", "CHAT_REFUSED")
+
+
 def event(kind, **data):
     p = os.path.join(BRIDGE, "events.log")
     _rotate(p)
+    line = json.dumps({"ts": now_iso(), "type": kind, "data": data}, ensure_ascii=False) + "\n"
     with open(p, "a", encoding="utf-8") as f:
-        f.write(json.dumps({"ts": now_iso(), "type": kind, "data": data}, ensure_ascii=False) + "\n")
+        f.write(line)
+    if kind in CHAT_KINDS and os.path.isdir(CHAT_IN):
+        # Journal chat dédié (lu par deepvale-chat, qui monte le dossier : il suit la rotation).
+        q = os.path.join(CHAT_IN, "chat.jsonl")
+        try:
+            _rotate(q, max_bytes=1_000_000, keep=2)
+            with open(q, "a", encoding="utf-8") as f:
+                f.write(line)
+        except OSError:
+            pass
     log(f"EVENT {kind} {data if data else ''}")
 
 

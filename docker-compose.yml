@@ -30,6 +30,8 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/data/chromium-profile:/data/chromium-profile
       - ${DEEPVALE_RUNTIME:-./runtime}/data/screenshots:/data/screenshots
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/bridge
+      # Journal chat dédié (CHAT, CHAT_SENT, CHAT_REFUSED) pour deepvale-chat, qui monte ce dossier en lecture.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:rw
       - ./game/bot:/app/bot:ro
       - ./guard:/opt/guard:ro
       - ./tools:/app/tools:ro
@@ -130,7 +132,12 @@ services:
     hostname: deepvale-chat
     restart: unless-stopped
     init: true
+    # Réseau interne seulement, comme le brain : seule sortie, deepvale-egress (HTTPS vers l'API Anthropic).
+    networks: [brain_internal]
     environment:
+      HTTPS_PROXY: http://deepvale-egress:3128
+      HTTP_PROXY: http://deepvale-egress:3128
+      NO_PROXY: localhost,127.0.0.1
       CHAT_PSEUDO: ${CHAT_PSEUDO:-}             # pseudo du bot dans le jeu (dans .env)
       CHAT_OTHER_BOTS: ${CHAT_OTHER_BOTS:-}     # pseudos de l'autre bot Claude, séparés par des virgules
       CHAT_MODEL: ${CHAT_MODEL:-haiku}
