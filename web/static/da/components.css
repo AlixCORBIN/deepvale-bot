@@ -1,0 +1,138 @@
+/* DA Alix : composants .da-*. Uniquement des tokens (tokens.css). Copie gérée par sync.sh :
+   modifier ce fichier dans le paquet design-system, jamais dans une application. */
+
+/* Socle (tel que défini par la DA) */
+.da-root{font-family:var(--font-sans);font-size:15px;line-height:23px;color:var(--ink);-webkit-font-smoothing:antialiased}
+.da-root *,.da-root *::before,.da-root *::after{box-sizing:border-box}
+.da-display-xl{font:800 72px/68px var(--font-sans);letter-spacing:-.035em}
+.da-display{font:800 48px/48px var(--font-sans);letter-spacing:-.03em}
+.da-title-lg{font:700 32px/36px var(--font-sans);letter-spacing:-.02em}
+.da-title{font:700 22px/28px var(--font-sans);letter-spacing:-.01em}
+.da-subtitle{font:600 17px/24px var(--font-sans)}
+.da-body-sm{font:400 13px/19px var(--font-sans)}
+.da-label{font:600 12px/16px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.da-mono{font:400 13px/20px var(--font-mono);font-variant-numeric:tabular-nums}
+.da-btn{display:inline-flex;align-items:center;justify-content:space-between;gap:var(--space-6);min-height:44px;padding:0 var(--space-4);border:var(--rule-strong) solid var(--line);border-radius:var(--radius-md);background:transparent;color:var(--ink);font:600 15px/23px var(--font-sans);cursor:pointer;transition:background-color .12s ease-out,color .12s ease-out,border-color .12s ease-out,transform .12s ease-out}
+.da-btn:active{transform:scale(.97)}
+.da-btn:hover{background:var(--surface-hover)}
+.da-btn:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+.da-btn--primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+.da-btn--primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.da-btn--sun{background:var(--sun);border-color:var(--sun);color:var(--on-sun)}
+.da-btn--sun:hover{background:var(--sun);border-color:var(--ink)}
+.da-btn--danger{background:var(--signal);border-color:var(--signal);color:var(--on-signal)}
+.da-btn--danger:hover{background:var(--signal);border-color:var(--ink);color:var(--on-signal)}
+.da-btn--link{min-height:0;padding:0;border:0;border-bottom:var(--rule-strong) solid var(--accent);border-radius:0;background:none;color:var(--accent);justify-content:flex-start;gap:var(--space-2)}
+.da-btn--link:hover{background:none;border-bottom-color:var(--ink);color:var(--ink)}
+.da-btn--lg{min-height:56px;padding:0 var(--space-6);font-size:17px;border-radius:var(--radius-lg)}
+.da-btn--sm{min-height:32px;padding:0 var(--space-3);font-size:13px;gap:var(--space-3);border-radius:var(--radius-sm)}
+.da-btn[disabled]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.da-field{display:grid;gap:var(--space-2)}
+.da-input{width:100%;min-height:48px;padding:0 var(--space-3);background:var(--surface);color:var(--ink);border:var(--rule-strong) solid var(--line);border-radius:var(--radius-md);font:400 15px/23px var(--font-sans)}
+.da-input::placeholder{color:var(--ink-subtle)}
+.da-input:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+.da-hint{font:400 13px/19px var(--font-sans);color:var(--ink-muted)}
+.da-field--error .da-input{border-color:var(--signal)}
+.da-error{font:600 13px/19px var(--font-sans);color:var(--signal)}
+.da-panel{display:grid;gap:var(--space-4);padding-top:var(--space-4);border-top:var(--rule-heavy) solid var(--accent)}
+.da-panel__title{margin:0;font:700 22px/28px var(--font-sans);letter-spacing:-.01em}
+.da-tag{display:inline-flex;align-items:center;height:26px;padding:0 var(--space-3);border:var(--rule-hairline) solid var(--line);border-radius:var(--radius-full);font:600 12px/16px var(--font-sans);letter-spacing:.08em;text-transform:uppercase;color:var(--ink)}
+.da-tag--accent{background:var(--accent-wash);border-color:transparent;color:var(--accent)}
+.da-tag--sun{background:var(--sun);border-color:var(--sun);color:var(--on-sun)}
+.da-tag--success{background:var(--success-wash);border-color:transparent;color:var(--success)}
+.da-tag--signal{background:var(--signal-wash);border-color:transparent;color:var(--signal)}
+.da-progress{display:grid;gap:var(--space-2)}
+.da-progress__bar{height:10px;background:var(--surface-hover);border-radius:var(--radius-full);overflow:hidden}
+.da-progress__bar>span{display:block;height:100%;background:var(--accent);border-radius:var(--radius-full);transition:width .2s ease-out}
+.da-progress__meta{display:flex;justify-content:space-between;gap:var(--space-4);font:400 13px/20px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink-muted)}
+.da-rows{display:grid;gap:var(--space-1)}
+.da-row{display:grid;grid-template-columns:20px minmax(0,1fr) auto auto;align-items:center;gap:var(--space-4);min-height:52px;padding:0 var(--space-4);border-radius:var(--radius-md)}
+.da-row{transition:background-color .12s ease-out,color .12s ease-out}
+.da-row:hover{background:var(--surface-hover)}
+.da-row[aria-selected="true"]{background:var(--accent);color:var(--on-accent)}
+.da-row__name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;font:600 15px/23px var(--font-sans)}
+.da-row__meta{font:400 13px/20px var(--font-mono);font-variant-numeric:tabular-nums;color:var(--ink-muted)}
+.da-row[aria-selected="true"] .da-row__meta{color:var(--on-accent)}
+.da-row svg{width:20px;height:20px;fill:currentColor}
+.da-scrim{display:grid;place-items:center;padding:var(--space-8);background:var(--scrim)}
+.da-dialog{display:grid;gap:var(--space-4);width:min(440px,100%);padding:var(--space-6);background:var(--surface-raised);color:var(--ink);border:var(--rule-hairline) solid var(--line-soft);border-radius:var(--radius-xl);box-shadow:var(--shadow-float)}
+.da-dialog__title{margin:0;font:800 32px/36px var(--font-sans);letter-spacing:-.02em}
+.da-dialog__actions{display:flex;flex-wrap:wrap;gap:var(--space-3)}
+.da-toast{display:inline-flex;align-items:center;gap:var(--space-6);padding:var(--space-3) var(--space-4);background:var(--sun);color:var(--on-sun);border-radius:var(--radius-md);font:600 15px/23px var(--font-sans)}
+.da-toast button{padding:0;border:0;border-bottom:var(--rule-strong) solid currentColor;background:none;color:inherit;font:inherit;cursor:pointer}
+.da-drop{display:grid;gap:var(--space-4);padding:var(--space-12) var(--space-8);border:var(--rule-strong) dashed var(--line);border-radius:var(--radius-xl)}
+.da-drop:hover,.da-drop[data-active="true"]{background:var(--accent-wash);border-color:var(--accent)}
+.da-drop__title{margin:0;font:800 48px/48px var(--font-sans);letter-spacing:-.03em}
+.da-grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));column-gap:var(--space-6);row-gap:var(--space-8)}
+.da-aside{grid-column:1 / 4}
+.da-main{grid-column:4 / 13}
+@media (max-width:720px){.da-aside,.da-main{grid-column:1 / -1}}
+.da-avatar{width:40px;height:40px;object-fit:cover;border:var(--rule-strong) solid var(--accent);border-radius:var(--radius-full)}
+/* Mouvement (DESIGN.md) : entrées ease-out, sorties 20 % plus courtes ; popovers et menus à l'échelle 0.95 depuis
+   le déclencheur (l'application pose transform-origin) ; lignes décalées de 30 ms (style="--i:<rang>") ;
+   pulsation de réussite. */
+@keyframes da-pop-in{from{opacity:0;transform:scale(.95)}to{opacity:1;transform:none}}
+@keyframes da-pop-out{from{opacity:1;transform:none}to{opacity:0;transform:scale(.95)}}
+@keyframes da-rise{from{opacity:0;transform:translateY(var(--space-1))}to{opacity:1;transform:none}}
+@keyframes da-pulse{0%{transform:scale(1)}40%{transform:scale(1.04)}100%{transform:scale(1)}}
+.da-pop{animation:da-pop-in .18s ease-out both}
+.da-pop[data-closing]{animation:da-pop-out .144s ease-in both}
+.da-dialog{animation:da-pop-in .2s ease-out both}
+.da-stagger>*{animation:da-rise .18s ease-out both;animation-delay:calc(var(--i,0) * 30ms)}
+.da-pulse{animation:da-pulse .24s ease-out}
+
+/* Focus clavier : anneau de 3px décalé de 3px sur tout élément interactif */
+:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+
+/* Mouvement réduit : plus aucun déplacement ni changement d'échelle, les changements d'état restent (couleurs). */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;animation-iteration-count:1!important;transition-property:color,background-color,border-color,opacity!important;scroll-behavior:auto!important}
+  .da-btn:active{transform:none}
+}
+
+/* Ajouts (enrichissements pour les applications ; ne contredisent pas le socle) */
+
+/* Données denses (style mono-sm de la DA) */
+.da-mono-sm{font:400 12px/18px var(--font-mono);font-variant-numeric:tabular-nums}
+
+/* Icônes : Papicons, grille 24 affichée à 20px, pleines, currentColor */
+.da-icon{width:20px;height:20px;flex:none;fill:currentColor}
+
+/* Flèche du bouton principal : <span class="da-arrow" aria-hidden="true"><svg class="da-icon">…</svg></span>.
+   Le caractère → n'existe pas dans les sous-ensembles latin d'Archivo : la flèche est un tracé SVG. */
+.da-arrow{display:inline-flex;flex:none}
+
+/* Champ de type <select> et zone de texte : même habillage que .da-input */
+textarea.da-input{min-height:96px;padding:var(--space-3);resize:vertical}
+select.da-input{cursor:pointer}
+
+/* Bouton posé sur un lien <a> : jamais souligné */
+a.da-btn{text-decoration:none}
+
+/* Lien simple dans le texte */
+.da-link{color:var(--accent);text-decoration:underline;text-decoration-thickness:var(--rule-strong);text-underline-offset:3px}
+.da-link:hover{color:var(--ink)}
+.da-link:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px;border-radius:var(--radius-sm)}
+
+/* Sélecteur de mode Système / Nuit / Jour (theme.js) : trois boutons à aria-pressed */
+.da-theme-switch{display:inline-flex;gap:var(--space-1);padding:var(--space-1);border:var(--rule-hairline) solid var(--line);border-radius:var(--radius-md)}
+.da-theme-switch button{min-height:36px;padding:0 var(--space-3);border:0;border-radius:var(--radius-sm);background:transparent;color:var(--ink);font:600 13px/19px var(--font-sans);cursor:pointer;transition:background-color .12s ease-out,color .12s ease-out}
+.da-theme-switch button:hover{background:var(--surface-hover)}
+.da-theme-switch button[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.da-theme-switch button:focus-visible{outline:3px solid var(--focus-ring);outline-offset:3px}
+@media (pointer:coarse){.da-theme-switch button{min-height:44px}}
+
+/* Masqué visuellement, lu par les lecteurs d'écran */
+.da-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* Étiquette d'erreur : en Jour, signal sur signal-wash posé sur page n'atteint que 4,46:1.
+   Le lavis est donc toujours posé sur surface (deux aplats superposés, rendu uni) : 4,82:1 en Jour,
+   5,66:1 en Nuit (tools/contrast.py). */
+.da-tag--signal{position:relative;isolation:isolate;background:var(--surface)}
+.da-tag--signal::before{content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;background:var(--signal-wash)}
+
+/* Cases à cocher et boutons radio : couleur d'accent, cible tactile par le libellé */
+.da-root input[type="checkbox"],.da-root input[type="radio"]{accent-color:var(--accent);width:20px;height:20px}
+
+/* Désactivé (DESIGN.md) : opacité 40 %, curseur interdit */
+.da-input:disabled,.da-root :disabled{opacity:.4;cursor:not-allowed}

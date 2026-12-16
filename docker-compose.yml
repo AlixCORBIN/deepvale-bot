@@ -62,3 +62,42 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+
+  # Interface de suivi et de pilotage (web/). Monte bridge/ en lecture seule ; les chemins inscriptibles
+  # (cmd.txt, inbox/, control/, operator_notes.md) sont ajoutés un par un. Aucun secret, aucun socket Docker.
+  web:
+    build:
+      context: ./web
+    image: deepvale-web:0.1.0
+    container_name: deepvale-web
+    hostname: deepvale-web
+    restart: unless-stopped
+    init: true
+    user: "${WEB_UID:-1000}:${WEB_GID:-1000}"    # même uid que le bot, propriétaire de bridge/
+    environment:
+      BRIDGE_DIR: /bridge
+      REPO_DIR: /repo
+      # Noms d'hôte acceptés (en-tête Host), séparés par des virgules : IP privée:port, nom public.
+      WEB_ALLOWED_HOSTS: ${WEB_ALLOWED_HOSTS:-localhost,127.0.0.1}
+      TZ: ${TZ:-Europe/Paris}
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-6081}:8000"
+    volumes:
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/bridge:ro
+      # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
+      - ./:/repo:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 256m
+    memswap_limit: 256m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"

@@ -1,0 +1,120 @@
+/* DA Alix : tokens. Fichier GÉNÉRÉ depuis DESIGN.md par tools/build_tokens.py, ne pas modifier à la main.
+   Nuit par défaut et sur [data-theme="dark"] ; Jour sur [data-theme="light"], ou sans data-theme quand le
+   système est en clair (mode Système de theme.js). */
+
+:root {
+  --font-sans: "Archivo", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --font-mono: "Fragment Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+  --space-24: 96px;
+  --space-32: 128px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 18px;
+  --radius-xl: 28px;
+  --radius-full: 999px;
+  --rule-hairline: 1px;
+  --rule-strong: 2px;
+  --rule-heavy: 8px;
+  --dur-instant: 80ms;
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+:root,
+[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0f0e17;
+  --surface: #181726;
+  --surface-raised: #211f33;
+  --surface-hover: #2a2840;
+  --ink: #f3f1ff;
+  --ink-muted: #b0aed0;
+  --ink-subtle: #8d8bb0;
+  --line: #8e8bb5;
+  --line-soft: #34314d;
+  --accent: #8b7bff;
+  --accent-hover: #a496ff;
+  --accent-wash: #8b7bff1f;
+  --on-accent: #0f0e17;
+  --sun: #ffcf5c;
+  --sun-wash: #ffcf5c24;
+  --on-sun: #0f0e17;
+  --success: #5fd8a4;
+  --success-wash: #5fd8a424;
+  --signal: #ff7d6b;
+  --signal-wash: #ff7d6b24;
+  --on-signal: #0f0e17;
+  --focus-ring: #a496ff;
+  --scrim: #05040bcc;
+  --shadow-float: 0 24px 48px -16px #000000b3;
+}
+
+[data-theme="light"] {
+  color-scheme: light;
+  --page: #f6f5fb;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-hover: #ecebf6;
+  --ink: #14122b;
+  --ink-muted: #55537a;
+  --ink-subtle: #6b6990;
+  --line: #7a78a0;
+  --line-soft: #dcdaec;
+  --accent: #4a37e8;
+  --accent-hover: #3a28cf;
+  --accent-wash: #4a37e81a;
+  --on-accent: #ffffff;
+  --sun: #ffc233;
+  --sun-wash: #ffc23340;
+  --on-sun: #14122b;
+  --success: #0d6e4b;
+  --success-wash: #0d6e4b1a;
+  --signal: #c8290f;
+  --signal-wash: #c8290f17;
+  --on-signal: #ffffff;
+  --focus-ring: #4a37e8;
+  --scrim: #14122b99;
+  --shadow-float: 0 24px 48px -16px #14122b33;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme]) {
+    color-scheme: light;
+    --page: #f6f5fb;
+    --surface: #ffffff;
+    --surface-raised: #ffffff;
+    --surface-hover: #ecebf6;
+    --ink: #14122b;
+    --ink-muted: #55537a;
+    --ink-subtle: #6b6990;
+    --line: #7a78a0;
+    --line-soft: #dcdaec;
+    --accent: #4a37e8;
+    --accent-hover: #3a28cf;
+    --accent-wash: #4a37e81a;
+    --on-accent: #ffffff;
+    --sun: #ffc233;
+    --sun-wash: #ffc23340;
+    --on-sun: #14122b;
+    --success: #0d6e4b;
+    --success-wash: #0d6e4b1a;
+    --signal: #c8290f;
+    --signal-wash: #c8290f17;
+    --on-signal: #ffffff;
+    --focus-ring: #4a37e8;
+    --scrim: #14122b99;
+    --shadow-float: 0 24px 48px -16px #14122b33;
+  }
+}

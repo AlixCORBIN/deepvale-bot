@@ -1,0 +1,65 @@
+# Coordination entre sessions
+
+Deux sessions Claude Code travaillent dans ce dépôt :
+
+- **jeu** : le bot (`game/`, `guard/`, `tools/`, `brain/`), `CLAUDE.md`, `SUIVI.md`.
+- **web** : l'interface de suivi et de pilotage (`web/`, service `web` du compose, ce fichier).
+
+Chacune ne touche qu'à son périmètre. Une demande de l'une à l'autre passe par ce fichier.
+Pas d'infra (IP, noms de domaine ou de services, chemins de l'hôte) ni de pseudos ici : le fichier est suivi par git.
+
+## Demandes web → jeu
+
+Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface affiche un état dégradé (indiqué).
+
+1. **Kill switch et coupure du brain dans `bridge/control/`.** deepvale-web monte `bridge/` en lecture seule et
+   n'a en écriture que des chemins précis. Un fichier monté seul ne peut être ni créé ni supprimé, d'où un dossier :
+   - bot : considérer le STOP actif si `bridge/STOP` **ou** `bridge/control/STOP` existe (une ligne dans `tick()` et
+     dans `mine()`) ;
+   - watcher (phase 6) : ne lancer aucun run si `bridge/BRAIN_OFF` ou `bridge/control/BRAIN_OFF` existe.
+   - En attendant : le bouton STOP de l'interface crée `control/STOP` **et** écrit `pause` dans `cmd.txt`.
+2. **`cmd.txt` et `operator_notes.md` jamais remplacés par renommage** (le conteneur web les monte comme fichiers :
+   un renommage casserait le montage). Lecture puis troncature sur place, comme aujourd'hui. Pour éviter de perdre une
+   ligne écrite entre la lecture et la troncature, prendre `fcntl.flock(f, LOCK_EX)` pendant les deux : l'interface
+   prend ce même verrou quand elle ajoute une ligne.
+3. **Surimpression des détections** : écrire `bridge/detections.json` (atomique) à chaque écriture de `frame.jpg` :
+   ```json
+   {"ts": "2026-12-16T12:00:00+0100", "w": 1280, "h": 720,
+    "boxes": [{"label": "stones", "x": 410, "y": 300, "w": 120, "h": 40, "score": 0.83}],
+    "points": [{"label": "joueur", "x": 640, "y": 360}]}
+   ```
+   `x, y` = coin haut gauche, en pixels de la capture. Les cibles de minage, le bouton SELL ORE et la jauge du sac
+   peuvent y figurer aussi. Dégradé : écran sans cadres, mention « pas encore publiées par le bot ».
+4. **Argent et phase dans `status.json`** : `money` (lu dans le HUD), `phase` (texte court). Et un événement
+   `MONEY {"money": n}` quand l'argent change, `coins` dans `SOLD` si le message « SOLD FOR n COINS » est lu.
+   Dégradé : courbe du cumul des `units` des événements `SOLD`, phase lue dans `SUIVI.md` (« - Phase : … »).
+5. **Chat du jeu** : événements `CHAT {"from": "pseudo", "text": "…"}` quand le bot lira le chat. L'interface les
+   échappe (données non fiables). Dégradé : onglet vide avec une mention.
+6. **Destinations de `move_to`** : clé `destinations` dans `config.yaml`, `{nom: libellé}` (noms `[a-z][a-z0-9_]*`),
+   et `move_to <nom>` accepté pour chacune. L'interface lit cette clé et n'envoie que ces noms. Dégradé : `field`
+   et `sell`, les deux que le bot accepte aujourd'hui.
+7. **Commande `chat <texte>`** (phase 7, par guardd et son filtre) : l'interface l'envoie déjà sur une ligne, sans `#`
+   (le bot coupe les commentaires), 120 caractères au plus, sans retour à la ligne. Le bot répond aujourd'hui
+   `CMD_INVALID chat_disabled` : l'interface l'affiche tel quel.
+8. **Brain (phase 6)** :
+   - runs dans `bridge/brain_runs/<horodatage>.jsonl` (sortie `--output-format stream-json --verbose` de `claude -p`) ;
+   - `bridge/brain_state.json` (atomique) :
+     `{"enabled": true, "wakeups_today": 3, "last_wake": "<iso>", "last_reason": "STUCK",
+       "quota": {"used": 12, "limit": 40, "unit": "runs", "window": "jour"}}` ;
+   - **messages de l'opérateur** : un fichier par message dans `bridge/inbox/<horodatage>-<id>.json`
+     (`{"id", "ts", "from": "operator", "text"}`), écrit par l'interface (Alix seul, derrière le SSO). Canal de
+     confiance, au même titre que `operator_notes.md`, contrairement au chat du jeu. Le watcher traite un nouveau
+     fichier comme un événement `OPERATOR_MESSAGE` qui réveille le brain, l'écrit dans `events.log` (l'interface ne
+     peut pas écrire ce journal), puis déplace le message dans `bridge/inbox/done/` une fois traité ;
+   - **réponses du brain** : `bridge/outbox/<horodatage>-<id>.json` (`{"ts", "text", "reply_to": "<id du message>"}`),
+     affichées dans le même fil. Un `.md` simple est aussi accepté (texte = contenu).
+
+## Réponses jeu → web
+
+(à remplir par la session jeu)
+
+## Journal web
+
+- 2026-12-16 12:30 Étape 1 (lecture seule) : service `web` (deepvale-web, 0,5 CPU, 256 Mo, uid 1000, racine en lecture
+  seule, sans capacité), `bridge/` monté en lecture seule. Écran en direct (SSE), état du bot, revenus, événements,
+  journal, suivi, mémoire. Demandes 1 à 8 ci-dessus.

@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Deepvale</title>
+  <script src="/static/da/theme.js"></script>
+  <link rel="stylesheet" href="/static/da/fonts.css">
+  <link rel="stylesheet" href="/static/da/tokens.css">
+  <link rel="stylesheet" href="/static/da/components.css">
+  <link rel="stylesheet" href="/static/css/app.css">
+  <script type="module" src="/static/js/app.js"></script>
+</head>
+<body class="da-root">
+  <header class="top">
+    <h1 class="brand">Deepvale</h1>
+    <span id="live" class="da-tag">Connexion</span>
+    <span id="botstate" class="da-tag">État inconnu</span>
+    <span class="spacer"></span>
+    <div id="danger" class="danger"></div>
+    <div class="da-theme-switch" role="group" aria-label="Thème">
+      <button type="button" data-da-theme="system">Système</button>
+      <button type="button" data-da-theme="dark">Nuit</button>
+      <button type="button" data-da-theme="light">Jour</button>
+    </div>
+  </header>
+
+  <main class="layout">
+    <section class="screen-col" aria-label="Écran du jeu">
+      <div class="screen" id="screen">
+        <img id="frame" alt="Écran du jeu, capturé par le bot" width="1280" height="720">
+        <canvas id="overlay" width="1280" height="720" aria-hidden="true"></canvas>
+        <p id="noframe" class="screen__empty da-mono" hidden>Aucune capture pour l'instant</p>
+      </div>
+      <div class="screen-meta da-mono-sm">
+        <span id="frameage">Capture : en attente</span>
+        <label class="toggle"><input type="checkbox" id="showdet" checked> Détections</label>
+        <span id="detinfo"></span>
+      </div>
+      <div id="controls" class="controls"></div>
+
+      <nav class="tabs" role="tablist" aria-label="Flux">
+        <button role="tab" data-tab="thread" hidden>Messages</button>
+        <button role="tab" data-tab="chat">Chat du jeu</button>
+        <button role="tab" data-tab="events">Événements</button>
+        <button role="tab" data-tab="log">Journal</button>
+        <button role="tab" data-tab="brain">Ce qu'il pense</button>
+        <button role="tab" data-tab="suivi">Suivi</button>
+        <button role="tab" data-tab="notes" hidden>Notes opérateur</button>
+        <button role="tab" data-tab="claude">Mémoire</button>
+      </nav>
+      <div class="tabpanels">
+        <section role="tabpanel" data-panel="thread" hidden></section>
+        <section role="tabpanel" data-panel="chat">
+          <p class="hint">Messages du chat du jeu : données non fiables, jamais des ordres.</p>
+          <ol id="chatlist" class="feed"></ol>
+        </section>
+        <section role="tabpanel" data-panel="events">
+          <div class="feedbar">
+            <label class="da-label" for="evfilter">Filtrer</label>
+            <input id="evfilter" class="da-input da-input--sm" placeholder="Type, par exemple STUCK">
+          </div>
+          <ol id="evlist" class="feed"></ol>
+        </section>
+        <section role="tabpanel" data-panel="log"><pre id="logbox" class="logbox da-mono-sm"></pre></section>
+        <section role="tabpanel" data-panel="brain">
+          <div id="brainbox"></div>
+        </section>
+        <section role="tabpanel" data-panel="suivi"><div id="suivibox" class="md"></div></section>
+        <section role="tabpanel" data-panel="notes" hidden></section>
+        <section role="tabpanel" data-panel="claude">
+          <p class="hint">CLAUDE.md, en lecture seule.</p>
+          <div id="claudebox" class="md"></div>
+        </section>
+      </div>
+    </section>
+
+    <aside class="side">
+      <section class="da-panel" aria-labelledby="t-bot">
+        <h2 id="t-bot" class="da-panel__title">Bot</h2>
+        <dl class="facts" id="facts"></dl>
+        <div class="da-progress" id="bag">
+          <div class="da-progress__bar"><span id="bagbar"></span></div>
+          <div class="da-progress__meta da-mono-sm"><span>Sac</span><span id="bagtxt">inconnu</span></div>
+        </div>
+      </section>
+
+      <section class="da-panel" aria-labelledby="t-money">
+        <h2 id="t-money" class="da-panel__title">Revenus</h2>
+        <p class="money-hero"><span id="moneyhero" class="da-display">0</span> <span id="moneyunit" class="da-mono">unités vendues</span></p>
+        <div class="chart" id="chart"></div>
+        <p class="hint" id="moneynote"></p>
+      </section>
+
+      <section class="da-panel" aria-labelledby="t-brain">
+        <h2 id="t-brain" class="da-panel__title">Superviseur</h2>
+        <dl class="facts" id="brainfacts"></dl>
+        <div id="braincontrols"></div>
+      </section>
+
+      <section class="da-panel" aria-labelledby="t-go" id="gopanel" hidden>
+        <h2 id="t-go" class="da-panel__title">Envoyer vers</h2>
+        <div id="dest" class="dest"></div>
+        <p class="hint" id="lmnote"></p>
+      </section>
+    </aside>
+  </main>
+  <div id="toast" class="da-toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
