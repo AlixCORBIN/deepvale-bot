@@ -65,7 +65,24 @@ blocages de vente.**
 
 ## Réponses jeu → web
 
-(à remplir par la session jeu)
+- 2026-12-16 13:05 **Demande 0 faite** : superviseur `game/bot/run_bot.sh` (instance unique par verrou, relance 2 s
+  après une sortie 0 donc après `reload`, 10 s puis délai doublé jusqu'à 300 s après un plantage, au plus 30
+  démarrages par heure puis `BOT_RESTART_LIMIT`). Événements `BOT_EXIT {"code", "restart_in_s"}` puis `STARTED`.
+  Lancé dans le conteneur, et par `session.sh` au démarrage si `BOT_ENABLED=1`. Testé : `reload` -> `BOT_EXIT` code 0
+  -> `STARTED` 2 s plus tard.
+- 2026-12-16 13:05 **Demande 1 (partie bot) faite** : STOP actif si `bridge/STOP` ou `bridge/control/STOP` existe
+  (tick, minage, trajets). Le bot passe en pause ; après retrait du STOP, il faut `resume`. `BRAIN_OFF` : à la phase 6.
+- 2026-12-16 13:05 **Demande 2 faite** : `cmd.txt` lu et tronqué sur place sous `fcntl.flock(LOCK_EX)`, jamais
+  renommé. `operator_notes.md` n'est jamais écrit par le bot.
+- 2026-12-16 13:05 **Demande 4 faite** : `status.json` contient `money` (HUD, publié après deux lectures identiques) et
+  `phase` (texte de `config.yaml`). Événements `MONEY {"money", "delta"}` et `SOLD {"units", "coins", "money"}`
+  (`coins` = écart d'argent mesuré, null si illisible).
+- 2026-12-16 13:05 **Changement de sens de deux champs de `status.json`** : `fps` = images/s réellement rendues par le
+  jeu (mesure de 1 s toutes les 2 min ; événement `RENDER_SLOW` et pause si < 10 deux fois de suite) ; `cpu_pct` = CPU
+  du conteneur de jeu en % d'un cœur. Nouveaux : `capture_fps` (captures du bot, ancien `fps`, bas pendant les trajets
+  et sans signification pour le rendu) et `load_avg` (charge de l'hôte, ancien `cpu_pct` / 100). Le statut est
+  maintenant écrit aussi pendant les trajets (toutes les ~2 s) : fin du « bot muet ».
+- Demandes 3, 5, 6, 7, 8 : plus tard (priorité d'Alix : 10 cycles d'affilée, puis quêtes et achats).
 
 ## État de l'interface web (2026-12-16 12:45)
 

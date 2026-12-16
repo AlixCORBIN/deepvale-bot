@@ -65,7 +65,7 @@ keep chromium start_chrome &
 
 # 5. Bot (désactivé tant que les phases 3+ ne sont pas faites)
 if [ "${BOT_ENABLED:-0}" = 1 ] && [ -f /app/bot/bot.py ]; then
-  keep bot python3 -u /app/bot/bot.py &
+  /app/bot/run_bot.sh &      # superviseur : instance unique, relance après reload ou plantage
 fi
 
 wait "$XVFB"

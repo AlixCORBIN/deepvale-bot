@@ -12,6 +12,8 @@ import sys
 import time
 import traceback
 
+import fcntl
+
 import cv2
 import mss
 import numpy as np
@@ -77,6 +79,11 @@ def bot_version():
     return "src-" + h.hexdigest()[:8]
 
 
+def stop_requested():
+    """STOP posé par l'opérateur : bridge/STOP ou bridge/control/STOP (l'interface web n'écrit que dans control/)."""
+    return os.path.exists(os.path.join(BRIDGE, "STOP")) or os.path.exists(os.path.join(BRIDGE, "control", "STOP"))
+
+
 # ---------------------------------------------------------------- garde (socket de guardd)
 def guard(op, **kw):
     try:
@@ -114,6 +121,7 @@ class Bot:
         self._status_t = 0
         self._cpu_prev, self._cpu_last = None, None
         self.money = None
+        self._money_seen = []
         self.spiral_i = 0
         self.homes = 0
         self.render_fps, self.render_t, self.render_slow = None, 0, 0
@@ -177,7 +185,14 @@ class Bot:
     def read_money(self, img):
         m, conf = vision.money(img)
         if m is not None and conf >= 0.9:
-            self.money = m
+            if m != self.money:
+                self._money_seen = (self._money_seen + [m])[-2:]
+                # Deux lectures identiques d'affilée avant de publier un changement (anti-bruit).
+                if len(self._money_seen) == 2 and self._money_seen[0] == self._money_seen[1]:
+                    prev, self.money = self.money, m
+                    event("MONEY", money=m, delta=(m - prev) if prev is not None else None)
+            else:
+                self._money_seen = []
         return self.money
 
     # ------------------------------------------------------------ statut
@@ -197,7 +212,7 @@ class Bot:
             u = sum(c[1] for c in self.cycles[-10:]) / len(self.cycles[-10:])
             avg = {"cycle_s": round(d), "units": round(u, 1), "units_per_h": round(3600 * u / d) if d else None}
         write_json_atomic(os.path.join(BRIDGE, "status.json"), {
-            "ts": now_iso(), "state": self.state, "paused": self.paused, "problem": self.problem,
+            "ts": now_iso(), "phase": CFG.get("phase"), "state": self.state, "paused": self.paused, "problem": self.problem,
             "bag_pct": self.bag_pct, "money": self.money, "location_guess": self.location,
             "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
             "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
@@ -207,7 +222,7 @@ class Bot:
     def abort_reason(self):
         """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,
         si STOP est posé, ou si l'état dure trop longtemps."""
-        if os.path.exists(os.path.join(BRIDGE, "STOP")):
+        if stop_requested():
             return "STOP"
         t = time.time()
         if t - self._last_abort_check < 2:
@@ -250,9 +265,16 @@ class Bot:
     def read_commands(self):
         p = os.path.join(BRIDGE, "cmd.txt")
         try:
-            with open(p, encoding="utf-8") as f:
-                lines = f.read().splitlines()
-            open(p, "w").close()
+            # Jamais de renommage (fichier monté seul dans deepvale-web) : verrou, lecture, troncature sur place.
+            with open(p, "r+", encoding="utf-8") as f:
+                fcntl.flock(f, fcntl.LOCK_EX)
+                try:
+                    lines = f.read().splitlines()
+                    if lines:
+                        f.seek(0)
+                        f.truncate()
+                finally:
+                    fcntl.flock(f, fcntl.LOCK_UN)
         except FileNotFoundError:
             return
         for line in lines:
@@ -499,7 +521,7 @@ class Bot:
         no_target = 0
         while time.time() < t_end:
             self.read_commands()
-            if self.paused or self.state != "MINE" or os.path.exists(os.path.join(BRIDGE, "STOP")):
+            if self.paused or self.state != "MINE" or stop_requested():
                 return None
             img = self.grab()
             pct, conf = vision.bag_fill(img)
@@ -541,11 +563,13 @@ class Bot:
             if conf >= 0.9 and pct == 0:
                 self.bag_pct = 0
                 self.units_sold += units
-                time.sleep(0.6)
-                before, after = money_before, self.read_money(self.grab())
+                for _ in range(3):
+                    time.sleep(0.4)
+                    self.read_money(self.grab())
+                before, after = money_before, self.money
                 amount = (after - before) if (before is not None and after is not None) else None
                 self.last_sale = {"ts": now_iso(), "units": units, "amount": amount}
-                event("SOLD", units=units, amount=amount, money=after)
+                event("SOLD", units=units, coins=amount, money=after)
                 return True
             time.sleep(0.5)
         return False
@@ -567,7 +591,7 @@ class Bot:
 
     def tick(self):
         self.read_commands()
-        if os.path.exists(os.path.join(BRIDGE, "STOP")):
+        if stop_requested():
             if not self.paused:
                 self.pause("STOP")
             time.sleep(2)
