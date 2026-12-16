@@ -25,8 +25,10 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setenv("WEB_ALLOWED_HOSTS", "testserver")
     import importlib
     import app.security
+    import app.actions
     import app.main
     importlib.reload(app.security)
+    importlib.reload(app.actions)
     m = importlib.reload(app.main)
     from fastapi.testclient import TestClient
     c = TestClient(m.app)

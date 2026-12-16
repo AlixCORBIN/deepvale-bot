@@ -3,6 +3,9 @@
 Seules les commandes de la liste blanche passent, avec des arguments validés. Les chemins écrits sont fixes.
 """
 import fcntl
+import json
+import os
+import secrets
 import time
 import unicodedata
 from collections import deque
@@ -125,3 +128,84 @@ def brain(t: Toggle):
     set_flag("BRAIN_OFF", t.on)
     return {"ok": True, "brain_off": t.on or (CTX["bridge"] / "BRAIN_OFF").exists()}
 
+
+
+# ---------------------------------------------------------------- messages de l'opérateur (canal de confiance)
+MSG_MAX = 4000
+NOTES_MAX = 64_000
+
+
+class Message(BaseModel):
+    text: str = Field(max_length=MSG_MAX + 1000)
+
+
+class Notes(BaseModel):
+    text: str = Field(max_length=NOTES_MAX + 1000)
+    base_mtime: int | None = None
+
+
+@router.post("/api/messages")
+def message(m: Message):
+    rate_limit()
+    text = m.text.replace("\r\n", "\n").strip()
+    if not text:
+        raise HTTPException(422, "Message vide.")
+    if len(text) > MSG_MAX:
+        raise HTTPException(422, f"Message trop long. Maximum : {MSG_MAX} caractères.")
+    if any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in text):
+        raise HTTPException(422, "Caractères de contrôle refusés.")
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    mid = time.strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(3)
+    d = CTX["bridge"] / "inbox"
+    tmp, dst = d / f".{mid}.tmp", d / f"{mid}.json"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"id": mid, "ts": ts, "from": "operator", "type": "OPERATOR_MESSAGE", "text": text},
+                      f, ensure_ascii=False)
+        tmp.replace(dst)      # le watcher ne voit jamais un fichier à moitié écrit
+    except OSError:
+        raise HTTPException(503, "inbox/ n'est pas accessible en écriture.")
+    audit(f"message {mid} ({len(text)} caractères)")
+    return {"ok": True, "id": mid, "ts": ts}
+
+
+def _notes_path():
+    return CTX["bridge"] / "operator_notes.md"
+
+
+@router.get("/api/notes")
+def notes_get():
+    p = _notes_path()
+    try:
+        return {"text": p.read_text(encoding="utf-8", errors="replace")[:NOTES_MAX * 2],
+                "mtime": p.stat().st_mtime_ns, "writable": os.access(p, os.W_OK)}
+    except OSError:
+        raise HTTPException(404, "operator_notes.md absent.")
+
+
+@router.put("/api/notes")
+def notes_put(n: Notes):
+    rate_limit()
+    text = n.text.replace("\r\n", "\n")
+    if len(text) > NOTES_MAX:
+        raise HTTPException(422, f"Notes trop longues. Maximum : {NOTES_MAX} caractères.")
+    if any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in text):
+        raise HTTPException(422, "Caractères de contrôle refusés.")
+    p = _notes_path()
+    try:
+        with open(p, "r+", encoding="utf-8") as f:   # sur place : le fichier est monté seul
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                if n.base_mtime is not None and os.fstat(f.fileno()).st_mtime_ns != n.base_mtime:
+                    raise HTTPException(409, "Les notes ont changé depuis l'ouverture. Recharger puis refaire la modification.")
+                f.seek(0)
+                f.write(text if text.endswith("\n") or not text else text + "\n")
+                f.truncate()
+                f.flush()
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+        mt = p.stat().st_mtime_ns
+    except OSError:
+        raise HTTPException(503, "operator_notes.md n'est pas accessible en écriture.")
+    audit(f"operator_notes.md enregistré ({len(text)} caractères)")
+    return {"ok": True, "mtime": mt}

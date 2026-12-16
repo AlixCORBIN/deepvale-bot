@@ -64,7 +64,7 @@ services:
         max-file: "3"
 
   # Interface de suivi et de pilotage (web/). Monte bridge/ en lecture seule ; les chemins inscriptibles
-  # (cmd.txt, inbox/, control/, operator_notes.md) sont ajoutés un par un. Aucun secret, aucun socket Docker.
+  # (cmd.txt, inbox/, control/, operator_notes.md) sont ajoutés un par un ; à créer avant le démarrage. Aucun secret, aucun socket Docker.
   web:
     build:
       context: ./web
@@ -87,6 +87,9 @@ services:
       # Écritures autorisées : commandes au bot, drapeaux STOP et BRAIN_OFF (dossier control/, à créer).
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge/cmd.txt:/bridge/cmd.txt:rw
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge/control:/bridge/control:rw
+      # Messages de l'opérateur au superviseur (dossier inbox/) et ses notes (fichier existant, réécrit sur place).
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/inbox:/bridge/inbox:rw
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/operator_notes.md:/bridge/operator_notes.md:rw
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true

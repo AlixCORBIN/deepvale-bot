@@ -81,7 +81,7 @@ const STATES = {
   IDLE: "Au repos", GO_FIELD: "Vers le champ", MINE: "Minage", GO_SELL: "Vers la vente", SELL: "Vente",
   PAUSED: "En pause", STUCK: "Bloqué", LOGIN_REQUIRED: "Connexion requise", UNKNOWN_SCREEN: "Écran inconnu",
 };
-const PLACES = { champ_amethyste: "Champ d'améthyste", plateforme: "Plateforme de vente" };
+const PLACES = { champ_amethyste: "Champ d'améthyste", plateforme: "Plateforme de vente", plateforme_vente: "Plateforme de vente" };
 
 function statusAge() {
   const st = state.status;

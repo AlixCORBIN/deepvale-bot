@@ -66,3 +66,7 @@ Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface a
 - 2026-12-16 12:35 Étape 2 (commandes) : pause, reprise, reload, STOP global (control/STOP + `pause`), coupure du
   brain (control/BRAIN_OFF). Liste blanche, jeton CSRF, origine et type JSON vérifiés. Montages en écriture : `cmd.txt`,
   `control/`. Note : `reload` arrête le bot tant qu'il n'est pas un service relancé automatiquement.
+- 2026-12-16 12:45 Étape 3 (messages et repères) : fil opérateur (inbox/ en écriture, outbox/ et inbox/done/ lus),
+  boutons `move_to` pour les destinations de la config, écriture dans le chat (commande `chat`, refusée par le bot
+  jusqu'à la phase 7), édition de `operator_notes.md` sur place avec détection de conflit. `bridge/inbox/`,
+  `bridge/control/` et `operator_notes.md` (en-tête seul) créés dans le dossier d'exécution. 12 tests verts.

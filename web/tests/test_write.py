@@ -47,3 +47,33 @@ def test_stop_et_brain(client):
     client.post("/api/brain", json={"on": True}, headers=h)
     assert (client.bridge / "control" / "BRAIN_OFF").exists()
     assert client.m.flags()["brain_off"] is True
+
+
+def test_message_inbox(client):
+    h = H(client)
+    assert client.post("/api/messages", json={"text": "  "}, headers=h).status_code == 422
+    assert client.post("/api/messages", json={"text": "a\x1bb"}, headers=h).status_code == 422
+    j = client.post("/api/messages", json={"text": "Va vendre\npuis attends"}, headers=h).json()
+    files = list((client.bridge / "inbox").iterdir())
+    assert [f.name for f in files] == [j["id"] + ".json"]
+    import json
+    m = json.loads(files[0].read_text())
+    assert m["text"] == "Va vendre\npuis attends" and m["type"] == "OPERATOR_MESSAGE"
+    (client.bridge / "outbox").mkdir()
+    (client.bridge / "outbox" / "r1.json").write_text(json.dumps({"ts": "2099-01-01T00:00:00+0100", "text": "<b>ok</b>",
+                                                                  "reply_to": j["id"]}))
+    th = client.m.thread()
+    assert [x["from"] for x in th] == ["operator", "brain"] and th[1]["text"] == "<b>ok</b>"
+
+
+def test_notes(client):
+    h = H(client)
+    g = client.get("/api/notes").json()
+    assert g["text"] == "# Notes\n"
+    p = client.bridge / "operator_notes.md"
+    ino = p.stat().st_ino
+    r = client.put("/api/notes", json={"text": "# Notes\nDon autorisé : non", "base_mtime": g["mtime"]}, headers=h)
+    assert r.status_code == 200
+    assert p.read_text() == "# Notes\nDon autorisé : non\n" and p.stat().st_ino == ino
+    r = client.put("/api/notes", json={"text": "x", "base_mtime": g["mtime"]}, headers=h)
+    assert r.status_code == 409
