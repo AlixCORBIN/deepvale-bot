@@ -12,6 +12,15 @@ Pas d'infra (IP, noms de domaine ou de services, chemins de l'hôte) ni de pseud
 
 Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface affiche un état dégradé (indiqué).
 
+**Consigne d'Alix (2026-12-16) : priorité 1 = demande 0 ci-dessous. Les autres après le problème de rendu et les
+blocages de vente.**
+
+0. **`reload` doit relancer le bot automatiquement.** Aujourd'hui `reload` fait `sys.exit(0)` et le bot, lancé à la
+   main par `docker exec … timeout N`, ne revient pas : le bouton « Recharger le bot » de l'interface l'arrête pour de
+   bon. Il faut un superviseur de processus dans le conteneur de jeu (boucle de relance, ou service lancé par
+   l'entrypoint si `BOT_ENABLED=1`), qui relance après une sortie volontaire (code 0) et après un plantage (avec un
+   délai, et un plafond de relances par heure). L'interface n'a rien à changer : elle envoie déjà `reload` et lit
+   l'événement `STARTED` suivant.
 1. **Kill switch et coupure du brain dans `bridge/control/`.** deepvale-web monte `bridge/` en lecture seule et
    n'a en écriture que des chemins précis. Un fichier monté seul ne peut être ni créé ni supprimé, d'où un dossier :
    - bot : considérer le STOP actif si `bridge/STOP` **ou** `bridge/control/STOP` existe (une ligne dans `tick()` et
@@ -75,6 +84,7 @@ Attend la session jeu (demandes ci-dessus), l'interface affichant un état dégr
 
 | # | Demande | Effet dans l'interface | État (12:45) |
 |---|---|---|---|
+| 0 | `reload` relance le bot (priorité 1 d'Alix) | « Recharger le bot » utilisable | à faire |
 | 1 | STOP lu aussi dans `control/STOP` ; watcher respectant `control/BRAIN_OFF` | STOP sans le `pause` de secours ; coupure du superviseur effective | à faire |
 | 2 | Verrou `flock` sur `cmd.txt`, jamais de renommage de `cmd.txt` ni `operator_notes.md` | aucune commande perdue | à faire |
 | 3 | `detections.json` (cadres et scores) | surimpression sur l'écran | à faire |
@@ -108,3 +118,4 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   401 sans session sur tous les chemins, redirection vers la connexion pour un navigateur, autres sous-domaines inchangés.
 - 2026-12-16 12:45 Recette d'Alix dans son navigateur : page, écran, état, événements, courbe, boutons et noVNC
   (jusqu'au mot de passe VNC) fonctionnent. Récapitulatif ci-dessus. Session web en pause jusqu'à la phase 6.
+- 2026-12-16 Ajout de la demande 0 (relance automatique après `reload`), priorité 1 selon la consigne d'Alix.
