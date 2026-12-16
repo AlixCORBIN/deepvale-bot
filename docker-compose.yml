@@ -171,6 +171,8 @@ services:
     hostname: deepvale-egress
     restart: unless-stopped
     networks: [brain_internal, egress_out]
+    environment:
+      TZ: ${TZ:-Europe/Paris}
     read_only: true
     cap_drop: [ALL]
     security_opt:
