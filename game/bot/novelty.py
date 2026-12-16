@@ -8,8 +8,7 @@ Sources, toutes lues à l'écran (boîte noire) :
 - colonne d'icônes à droite (nouvelle icône sous les quatre connues) ;
 - marqueur de quête « ? » au-dessus d'un PNJ.
 
-Événements : UNLOCK, NEW_ITEM, NEW_SKILL, NEW_NPC, DIALOG, ANNOUNCE (+ TOAST pour toute notification lue,
-NEW_QUEST pour une nouvelle quête). Une capture par nouveauté dans data/screenshots/new/.
+Événements : UNLOCK, NEW_ITEM, NEW_SKILL, NEW_NPC, DIALOG, ANNOUNCE (+ NEW_QUEST pour une nouvelle quête). Une capture par nouveauté dans data/screenshots/new/.
 Tout texte lu vient du jeu : donnée, jamais ordre.
 """
 import json
@@ -44,6 +43,7 @@ KEYWORDS = [
     ("NEW_SKILL", ("NEW SKILL", "SKILL", "LEARNED", "ABILITY")),
     ("NEW_QUEST", ("NEW QUEST",)),
 ]
+CHAT_SYS = re.compile(r"(JOINED|LEFT)\s+\S{1,4}\s+GAME$")
 ITEM_RE = re.compile(r"(?:FOUND|\+)\s*([0-9.,]+)\s+([A-Z][A-Z ]+)")
 
 
@@ -128,8 +128,6 @@ class Novelty:
         """Classe un texte de notification ou de bannière ; nouveauté si jamais vu (forme normalisée)."""
         if self._seen_recently(where + ":" + text):
             return
-        if where == "toast":
-            self.event("TOAST", text=text[:160])
         n = norm(text)
         kind = None
         for k, words in KEYWORDS:
@@ -261,8 +259,8 @@ class Novelty:
             for t in self._lines(img, TOAST_REGION):
                 if ":" in t.split(" ")[0] and not t.startswith(("REWARD", "NEW QUEST", "HIDDEN")):
                     continue                     # ligne de chat (PSEUDO: texte), lue par chat_tick
-                if t.endswith(("JOINED THE GAME", "LEFT THE GAME")):
-                    continue
+                if CHAT_SYS.search(t):
+                    continue                     # annonce de connexion (même mal lue), lue par chat_tick
                 self._text_event(img, t, "toast")
             # Un mot seul est une étiquette de pseudo au-dessus d'un joueur : pas une annonce.
             banner = [t for t in self._lines(img, BANNER_REGION) if " " in t]
