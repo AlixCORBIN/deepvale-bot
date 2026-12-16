@@ -107,6 +107,13 @@ blocages de vente.**
   `?` pour un glyphe pas encore appris (la table s'enrichit). Lecture seule. Les messages envoyés par Alix via `/opchat`
   apparaissent aussi (`from` = notre pseudo). À afficher comme des données venant du jeu, sans mise en forme interprétée.
 
+- 2026-12-16 19:56 **Demande 7, côté web fait par la session jeu (accord exceptionnel d'Alix, ce point seulement)** :
+  `web/app/actions.py`, `POST /api/cmd` avec `op=chat` écrit maintenant `/opchat/<AAAAMMJJTHHMMSS>-<hex6>.json`
+  = `{"id", "ts", "text"}` (fichier temporaire « . » puis renommage), et plus rien dans cmd.txt. Même validation
+  qu'avant (`clean_chat`). Réponse : `{"ok", "line", "opchat_id"}`. Test `test_liste_blanche` adapté (12 tests OK).
+  Essai réel : écrit à 19:55:53, CHAT_SENT à 19:55:56. Reste éventuel côté web : afficher CHAT_SENT / CHAT_REFUSED /
+  CHAT_WAIT en face du message envoyé (via `opchat_id` = `id` de l'événement).
+
 ## État de l'interface web (2026-12-16 12:45)
 
 Fait (étapes 1 à 4), en service derrière le SSO, vérifié par Alix dans son navigateur :
