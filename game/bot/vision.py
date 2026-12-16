@@ -15,6 +15,8 @@ CHAR = (640, 335)             # position écran du personnage (caméra centrée)
 
 BAG_BAR = (36, 143, 18, 30)   # x1, x2, y1, y2 de la jauge du sac
 _tpl = {}
+# Décalage centre(variante) -> centre(template principal), mesuré sur une capture où les deux matchent.
+VARIANT_OFFSET = {"stones_2": (-5, 0)}
 
 
 def tpl(name):
@@ -78,13 +80,27 @@ def bag_full_banner(img):
     return s >= 0.8, s
 
 
-def find(img, name, thr=0.75, region=None):
-    """Position écran du template si trouvé (score >= thr), sinon None ; et le score."""
-    s, c = match(img, name, region)
+def find(img, name, thr=0.75, region=None, offsets=None):
+    """Position écran du repère si trouvé (score >= thr), sinon None ; et le score.
+    Variantes : name, name_2, name_3... (ex. repère partiellement masqué par le personnage).
+    Chaque variante a son propre centre ; VARIANT_OFFSET le ramène au centre de la variante principale."""
+    best = (0.0, None)
+    for i in range(1, 5):
+        n = name if i == 1 else f"{name}_{i}"
+        if tpl(n) is None:
+            if i > 1:
+                break
+            continue
+        s, c = match(img, n, region)
+        if c is not None and n in VARIANT_OFFSET:
+            c = (c[0] + VARIANT_OFFSET[n][0], c[1] + VARIANT_OFFSET[n][1])
+        if s > best[0]:
+            best = (s, c)
+    s, c = best
     return (c if s >= thr else None), s
 
 
-def crystal_targets(img, color="amethyst", radius=170, max_n=8):
+def crystal_targets(img, color="amethyst", radius=110, max_n=8):
     """Points de cristaux autour du personnage, triés par distance (pour viser au clic gauche)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     if color == "amethyst":
@@ -103,7 +119,7 @@ def crystal_targets(img, color="amethyst", radius=170, max_n=8):
     return [(x, y) for x, y, _ in pts[:max_n]]
 
 
-def purple_ratio(img, region=(440, 235, 840, 435)):
+def purple_ratio(img, region=(550, 285, 730, 385)):
     """Part de pixels améthyste autour du personnage (indice « je suis dans le champ »)."""
     x1, y1, x2, y2 = region
     hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)

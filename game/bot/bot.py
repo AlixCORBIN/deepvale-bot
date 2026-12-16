@@ -109,7 +109,7 @@ class Bot:
         self.sigs = []
         self.version = bot_version()
         self.cycles = []               # (durée s, unités) des derniers cycles
-        self.zoomed = False            # dézoom maximal à faire à chaque entrée en jeu
+        self.sell_fails = 0
 
     # ------------------------------------------------------------ capture
     def grab(self):
@@ -295,7 +295,7 @@ class Bot:
         return False
 
     def in_field(self, img):
-        return vision.purple_ratio(img) > CFG["in_field_purple"] or len(vision.crystal_targets(img)) >= 3
+        return vision.purple_ratio(img) > CFG["in_field_purple"]
 
     def see(self, img):
         """Repères visibles (nom -> position)."""
@@ -349,7 +349,9 @@ class Bot:
                                      tol=6, max_steps=4, log=lambda m: None)
                 continue
             if "board" in seen:
-                self.servo("board", L["board_to_platform"], L["board_thr"])
+                # Le personnage masque souvent le template de la plateforme quand il est dessus :
+                # on vise le centre de la plateforme calculé depuis le tableau, avec une tolérance fine.
+                self.servo("board", L["board_to_platform"], L["board_thr"], tol=8)
                 continue
             if "stones" in seen and not self.in_field(img):
                 self.servo("stones", L["stones_to_mid"], L["stones_thr"])
@@ -384,12 +386,14 @@ class Bot:
                 time.sleep(0.5)
                 continue
             no_target = 0
-            # Clic maintenu en continu ; le pointeur passe d'un cristal à l'autre (~1 cristal/s).
+            # Un cristal à la fois : pointeur posé, clic maintenu (mesuré : ~54 s pour 20, contre 263 s
+            # en balayant plusieurs cristaux pendant un même appui).
+            x, y = targets[0]
+            inp.move_mouse(x, y)
+            time.sleep(0.08)
             inp._xdo("mousedown", 1)
             try:
-                for x, y in targets[:CFG["mine_targets_per_hold"]]:
-                    inp.move_mouse(x, y)
-                    time.sleep(CFG["mine_dwell_s"])
+                time.sleep(CFG["mine_hold_s"])
             finally:
                 inp._xdo("mouseup", 1)
             self.write_status()
@@ -442,20 +446,12 @@ class Bot:
             self.pause("écran figé", "UNKNOWN_SCREEN", reason="frozen")
             return
         if self.handle_menus(img):
-            self.zoomed = False
             return
         if not self.in_game(img):
             self.location = None
             if time.time() - self.state_t0 > 30:
                 self.pause("écran inconnu", "UNKNOWN_SCREEN")
             time.sleep(1)
-            return
-        if not self.zoomed:
-            inp.move_mouse(640, 360)
-            for _ in range(20):
-                inp._xdo("click", 5)
-                time.sleep(0.05)
-            self.zoomed = True
             return
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
@@ -485,6 +481,7 @@ class Bot:
                 self.fail("trajet vers la vente")
         elif self.state == "SELL":
             if self.sell():
+                self.sell_fails = 0
                 dur = time.time() - (self.cycle_t0 or time.time())
                 units = self.last_sale["units"]
                 self.cycles = (self.cycles + [(dur, units)])[-50:]
@@ -493,7 +490,16 @@ class Bot:
                 self.cycle_t0 = time.time()
                 self.set_state("GO_FIELD")
             else:
-                self.fail("vente")
+                # Plateforme souvent occupée par d'autres joueurs : on attend, puis on se repositionne.
+                self.sell_fails += 1
+                log(f"vente sans effet ({self.sell_fails}/{CFG['max_sell_retries']}), attente puis repositionnement")
+                if self.sell_fails >= CFG["max_sell_retries"]:
+                    self.sell_fails = 0
+                    self.fail("vente")
+                else:
+                    time.sleep(CFG["sell_retry_wait_s"])
+                    nav.goto(0, -60, tol=10, max_steps=4, log=lambda m: None)
+                    self.set_state("GO_SELL")
         self.write_status()
 
 

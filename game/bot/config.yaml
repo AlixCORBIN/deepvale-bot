@@ -7,17 +7,18 @@ frame_every_s: 2          # écriture de bridge/frame.jpg
 jpeg_quality: 70
 frozen_frames: 40         # captures identiques d'affilée => écran figé
 max_recoveries: 3
+max_sell_retries: 6       # plateforme occupée par d'autres joueurs : réessais espacés
+sell_retry_wait_s: 20
 
 bag_size: 20
 in_field_purple: 0.25     # part de violet autour du personnage pour « dans le champ »
-mine_dwell_s: 1.1         # temps passé sur chaque cristal, clic maintenu
-mine_targets_per_hold: 4  # cristaux visés avant de relâcher et de re-détecter
+mine_hold_s: 2.2          # clic gauche maintenu par cible
 mine_timeout_s: 120
 mine_shift: [[60, -20], [-60, 20], [40, 30], [-40, -30]]
 
 route_rounds: 14
 
-# Repères (templates) et positions du personnage par rapport à eux, au dézoom maximal (mesuré le 2026-12-16).
+# Repères (templates) et positions du personnage par rapport à eux, au zoom par défaut (mesuré le 2026-12-16).
 # Un offset = position voulue du personnage - centre du repère, en pixels écran.
 landmarks:
   stones_thr: 0.75
@@ -27,7 +28,7 @@ landmarks:
   stones_to_field: [170, 10]    # du bout ouest vers l'intérieur du champ
   stones_to_mid: [-210, 195]    # point M : tableau et gué visibles tous les deux
   board_to_mid: [194, -136]     # le même point M, vu depuis le tableau
-  board_to_platform: [-82, 215] # sur la plateforme, vu depuis le tableau
+  board_to_platform: [-44, 231] # centre de la plateforme (tableau -36,+235) - 8,-4
   on_platform: [-22, -8]
   platform_exit: [0, -120]      # quitter la plateforme vers le nord (le tableau devient visible)
   field_to_stones: [-200, 0]
