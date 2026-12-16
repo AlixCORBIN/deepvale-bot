@@ -103,6 +103,8 @@ class Bot:
         self.state = "IDLE"
         self.paused = False
         self.slashes = 0
+        self._opchat_t = 0
+        self._opchat_wait_ev = 0
         self.problem = None
         self.cycle_count = 0
         self.cycle_t0 = None
@@ -238,6 +240,7 @@ class Bot:
         img = self.grab()
         if not self.in_game(img):
             return "plus en jeu"
+        self.opchat_tick(img)
         self.read_money(img)
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
@@ -253,6 +256,28 @@ class Bot:
             log(f"état {self.state} -> {s}")
             self.state = s
             self.state_t0 = time.time()
+
+    def opchat_tick(self, img=None):
+        """Chat de l'opérateur (interface web seule) : guardd lit le dossier monté en lecture seule, filtre,
+        limite le rythme et tape. Le bot ne fait que lui laisser la main à un moment sûr (en jeu, aucune
+        touche tenue) et publier le résultat. Aucun texte ne vient du bot ni du brain."""
+        t = time.time()
+        if t - self._opchat_t < CFG.get("opchat_poll_s", 3) or not os.path.isdir("/opchat"):
+            return
+        self._opchat_t = t
+        if img is None:
+            img = self.grab()
+        if not self.in_game(img):
+            return
+        r = guard("opchat_poll")
+        if r.get("sent"):
+            event("CHAT_SENT", **r["sent"])
+            log("chat de l'opérateur envoyé (" + r["sent"]["id"] + ")")
+        elif r.get("refused"):
+            event("CHAT_REFUSED", **r["refused"])
+        elif r.get("wait_s") and t - self._opchat_wait_ev > 60:
+            self._opchat_wait_ev = t
+            event("CHAT_WAIT", wait_s=r["wait_s"], reason=r.get("reason"))
 
     PAUSE_FLAG = "/tmp/bot_paused"
 
@@ -334,7 +359,8 @@ class Bot:
                 if not os.path.exists("/tmp/guard/typing"):
                     cv2.imwrite(f"/data/screenshots/{a[0]}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
             elif op == "chat":
-                # Le chat passe par guardd (filtre de sortie). Désactivé tant que la phase 7 n'est pas faite.
+                # Jamais depuis cmd.txt (le brain peut l'écrire). Le chat de l'opérateur passe par /opchat,
+                # que seule l'interface web peut écrire, puis par guardd (voir guard/opchat.py).
                 event("CMD_INVALID", line=line[:60], reason="chat_disabled")
             else:
                 event("CMD_INVALID", line=line[:60])
@@ -682,7 +708,7 @@ class Bot:
             time.sleep(2)
             return
         if self.paused:
-            self.grab()
+            self.opchat_tick(self.grab())
             if time.time() - self._status_t > 2:
                 self.write_status()          # l'interface doit voir la pause
             time.sleep(1)
@@ -700,6 +726,7 @@ class Bot:
             time.sleep(1)
             return
         self.was_in_game = True
+        self.opchat_tick(img)
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct

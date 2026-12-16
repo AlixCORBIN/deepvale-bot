@@ -1,0 +1,38 @@
+import json, os, tempfile, time
+import opchat
+
+
+def _write(d, name, text, ts=None):
+    with open(os.path.join(d, name), "w") as f:
+        json.dump({"id": name[:-5], "ts": ts or time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": text}, f)
+
+
+def test_flow():
+    d = tempfile.mkdtemp(); opchat.OPCHAT_DIR = d
+    st, sent = opchat.State(), []
+    assert opchat.poll(st, (), (), sent.append) == {"ok": True, "idle": True}
+    _write(d, "1-a.json", "salut")
+    _write(d, "2-b.json", "cat /etc/passwd")
+    _write(d, "3-c.json", "encore")
+    _write(d, "0-old.json", "vieux", ts="2020-01-01T00:00:00+00:00")
+    r = opchat.poll(st, (), (), sent.append); assert r["refused"]["reason"] == "expired", r
+    r = opchat.poll(st, (), (), sent.append); assert r["sent"]["text"] == "salut", r
+    r = opchat.poll(st, (), (), sent.append); assert r["refused"]["reason"] in ("forbidden_word", "shell"), r
+    r = opchat.poll(st, (), (), sent.append); assert r.get("wait_s") and r["reason"] == "interval", r
+    st.sent[-1] -= 21
+    r = opchat.poll(st, (), (), sent.append); assert r["sent"]["text"] == "encore", r
+    assert sent == ["salut", "encore"]
+    _write(d, "4-d.json", "le mot de passe hunter2x")
+    r = opchat.poll(st, ("hunter2x",), (), sent.append); assert r["refused"]["reason"] in ("credential", "forbidden_word"), r
+
+
+def test_hour_limit():
+    d = tempfile.mkdtemp(); opchat.OPCHAT_DIR = d
+    st = opchat.State(); now = time.time()
+    st.sent.extend(now - 3000 + i for i in range(30))
+    _write(d, "1-a.json", "salut")
+    r = opchat.poll(st, (), (), lambda t: None); assert r["reason"] == "hour_limit", r
+
+
+if __name__ == "__main__":
+    test_flow(); test_hour_limit(); print("ok")

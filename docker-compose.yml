@@ -38,6 +38,9 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/secrets/game.env:/run/secrets/game.env:ro
       # Mots interdits dans le chat propres à l'installation (un par ligne, mode 644).
       - ${DEEPVALE_RUNTIME:-./runtime}/secrets/chat_extra.txt:/run/secrets/chat_extra.txt:ro
+      # Chat de l'opérateur : écrit par l'interface web seule (hors de bridge/, jamais monté dans le brain),
+      # lu ici en lecture seule par guardd (guard/opchat.py : filtre, 1 message / 20 s, 30 / h).
+      - ${DEEPVALE_RUNTIME:-./runtime}/opchat:/opchat:ro
     # Démarre en root le temps de lancer guardd, puis session en uid 1000 sans capacité (setpriv).
     read_only: true
     tmpfs:
@@ -90,6 +93,9 @@ services:
       # Messages de l'opérateur au superviseur (dossier inbox/) et ses notes (fichier existant, réécrit sur place).
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge/inbox:/bridge/inbox:rw
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge/operator_notes.md:/bridge/operator_notes.md:rw
+      # Chat de l'opérateur vers le jeu : un fichier JSON par message (voir guard/opchat.py). Seul ce conteneur
+      # l'écrit ; c'est ce qui distingue un message d'Alix d'une ligne de cmd.txt (que le brain peut écrire).
+      - ${DEEPVALE_RUNTIME:-./runtime}/opchat:/opchat:rw
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true

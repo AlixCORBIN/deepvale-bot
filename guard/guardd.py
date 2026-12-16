@@ -8,6 +8,7 @@ Protocole : une ligne JSON par requête, une ligne JSON par réponse.
   {"op": "ping"}                     -> {"ok": true, "creds": bool}
   {"op": "check_chat", "text": "..."} -> {"ok": bool, "reason": str|null}
   {"op": "login"}                    -> voir login.py (phase 2)
+  {"op": "opchat_poll"}              -> voir opchat.py (chat de l'opérateur, écrit par l'interface web seule)
 Rien de ce qui sort d'ici, ni des journaux, ne contient un identifiant.
 """
 import ctypes
@@ -21,6 +22,7 @@ import time
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chat_filter  # noqa: E402
 import login  # noqa: E402
+import opchat  # noqa: E402
 
 SECRET_FILE = "/run/secrets/game.env"
 EXTRA_WORDS_FILE = "/run/secrets/chat_extra.txt"
@@ -83,11 +85,24 @@ def handle(req, creds, state, extra=()):
         return {"ok": ok, "reason": reason}
     if op == "login":
         return login.attempt(creds, state)
+    if op == "opchat_poll":
+        return opchat.poll(state.opchat, tuple(creds.values()), extra, send_chat)
     return {"ok": False, "reason": "unknown_op"}
+
+
+def send_chat(text):
+    """Ouvre le chat (T), tape le texte (par stdin, jamais en argument), valide (Entrée)."""
+    login._xdo("key", "t")
+    time.sleep(0.4)
+    login._xdo("type", "--delay", "40", "--file", "-", stdin=text.encode())
+    time.sleep(0.2)
+    login._xdo("key", "Return")
+    time.sleep(0.3)
 
 
 def serve(creds, extra=()):
     state = login.State()
+    state.opchat = opchat.State()
     try:
         os.unlink(SOCK)
     except FileNotFoundError:

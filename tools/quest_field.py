@@ -133,7 +133,9 @@ def route_prism():
     snap('avant_servo')
     b.servo('stairs_n', (-30, 135), 0.8, tol=25)          # sur le chemin, sous les escaliers
     if not b.servo('stairs_n', (-110, 75), 0.8, tol=15):  # marche du bas
-        print('escaliers nord non atteints', flush=True)
+        import cv2
+        img = b.grab(); cv2.imwrite('/bridge/fail_stairs_n.jpg', img)
+        print('escaliers nord non atteints', v.match(img, 'stairs_n'), flush=True)
         return False
     for _ in range(4):
         nav.step('up+right', 500)
