@@ -29,3 +29,6 @@ SUIVI.md
 __pycache__/
 *.pyc
 .pytest_cache/
+
+# Personnalité de l'agent de chat : hors dépôt, jamais versionnée (modèle : chat/PERSONA.example.md)
+PERSONA.md

@@ -79,8 +79,9 @@ function buildChat() {
     h("label", { class: "da-label", for: "chattext", text: "Écrire au nom du bot" }), input,
     h("div", { class: "row-actions" }, send, count),
     err,
-    h("p", { class: "hint", text: "Passe par la commande chat puis par le filtre de sortie. Le bot la refuse tant que la lecture et l'écriture du chat (phase 7) ne sont pas faites : la réponse s'affiche dans Événements (CMD_INVALID)." }));
+    h("p", { class: "hint", text: "Déposé dans opchat/, puis filtré et tapé par le jeu (1 message / 20 s, 30 / h). Résultat dans Événements : CHAT_SENT, CHAT_REFUSED ou CHAT_WAIT." }));
   panel.insertBefore(box, document.getElementById("chatlist"));
+  panel.insertBefore(h("h3", { class: "chat-h", text: "Messages lus dans le chat" }), document.getElementById("chatlist"));
 }
 
 /* ------------------------------------------------------------------ destinations */

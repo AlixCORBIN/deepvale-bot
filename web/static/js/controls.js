@@ -110,4 +110,5 @@ export function init(c) {
   c.on("status", renderFlags);
   renderFlags();
   import("./talk.js").then(m => m.init({ ...c, api, toast, sendCmd })).catch(() => { /* étape suivante */ });
+  import("./chatagent.js").then(m => m.init({ ...c, api, toast })).catch(() => { /* agent de chat absent */ });
 }

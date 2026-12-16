@@ -96,6 +96,10 @@ services:
       # Chat de l'opérateur vers le jeu : un fichier JSON par message (voir guard/opchat.py). Seul ce conteneur
       # l'écrit ; c'est ce qui distingue un message d'Alix d'une ligne de cmd.txt (que le brain peut écrire).
       - ${DEEPVALE_RUNTIME:-./runtime}/opchat:/opchat:rw
+      # Agent de chat : propositions lues ici (chat_out/, lecture seule) ; décisions Envoyer / Ignorer et
+      # interrupteur du mode automatique écrits dans chat_ctl/, que deepvale-chat ne monte pas.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:ro
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctl:/chat_ctl:rw
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true
@@ -107,6 +111,50 @@ services:
     cpus: 0.5
     mem_limit: 256m
     memswap_limit: 256m
+    pids_limit: 64
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+  # Agent de chat (chat/) : `claude -p` sans aucun outil, modèle Haiku. Propose des réponses dans chat_out/ ;
+  # il n'envoie rien. Seul deepvale-web écrit dans opchat/ (clic d'Alix, ou mode automatique activé dans
+  # l'interface), puis guardd filtre et tape le message. Aucun accès à bridge/, au code du bot ni aux
+  # secrets du jeu.
+  chat:
+    build:
+      context: ./chat
+    image: deepvale-chat:0.1.0
+    container_name: deepvale-chat
+    hostname: deepvale-chat
+    restart: unless-stopped
+    init: true
+    environment:
+      CHAT_PSEUDO: ${CHAT_PSEUDO:-}             # pseudo du bot dans le jeu (dans .env)
+      CHAT_OTHER_BOTS: ${CHAT_OTHER_BOTS:-}     # pseudos de l'autre bot Claude, séparés par des virgules
+      CHAT_MODEL: ${CHAT_MODEL:-haiku}
+      TZ: ${TZ:-Europe/Paris}
+    volumes:
+      # Personnalité (PERSONA.md, hors dépôt ; modèle : chat/PERSONA.example.md). Dossier entier, pour suivre
+      # les éditeurs qui remplacent le fichier.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat:/chat:ro
+      # Événements CHAT. Provisoire : fichier seul, qui ne suit pas une rotation de events.log (5 Mo) ;
+      # à remplacer par un dossier dédié (voir COORDINATION.md).
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/events.log:/chat_in/events.log:ro
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:rw
+      # Jeton Claude (root:600) : monté en fichier, lu en root par l'entrypoint, qui passe ensuite en uid 1000.
+      - ${DEEPVALE_RUNTIME:-./runtime}/secrets/claude.env:/run/secrets/claude.env:ro
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.5
+    mem_limit: 512m
+    memswap_limit: 512m
     pids_limit: 64
     logging:
       driver: json-file

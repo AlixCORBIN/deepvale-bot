@@ -9,7 +9,7 @@ export const state = {
   detections: null, frameV: null, frameAt: null, csrf: null, selectedRun: null,
 };
 const $ = id => document.getElementById(id);
-const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [] };
+const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [], chatagent: [] };
 export const on = (k, f) => hooks[k].push(f);
 const fire = (k, ...a) => hooks[k].forEach(f => f(...a));
 
@@ -182,8 +182,7 @@ function renderEvents() {
       h("span", { class: "k", text: String(d.from ?? d.name ?? "?"), title: String(d.from ?? d.name ?? "") }),
       h("span", { class: "v", text: String(d.text ?? d.message ?? "") })));
   }
-  if (!msgs.length) chat.appendChild(h("li", { class: "empty",
-    text: "Aucun message. Le bot ne lit pas encore le chat (événements CHAT à venir)." }));
+  if (!msgs.length) chat.appendChild(h("li", { class: "empty", text: "Aucun message lu dans le chat pour l'instant." }));
 }
 $("evfilter").addEventListener("input", renderEvents);
 
@@ -282,6 +281,7 @@ function connect() {
   es.addEventListener("detections", J(d => { state.detections = d; drawDetections(); }));
   es.addEventListener("flags", J(d => { state.flags = d; renderBrainFacts(); fire("flags"); }));
   es.addEventListener("thread", J(d => { state.thread = d; fire("thread"); }));
+  es.addEventListener("chatagent", J(d => { state.chatagent = d; fire("chatagent"); }));
   es.addEventListener("brain", J(d => {
     state.brain = d; renderBrainFacts(); fire("brain");
     if (currentTab() === "brain") renderBrain();

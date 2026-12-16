@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, security
+from . import actions, chatagent, security
 
 BRIDGE = Path(os.environ.get("BRIDGE_DIR", "/bridge"))
 REPO = Path(os.environ.get("REPO_DIR", "/repo"))
@@ -346,6 +346,7 @@ async def stream_gen(request: Request):
             "thread": dir_sig("inbox", "inbox/done", "outbox"),
             "brain": (dir_sig("brain_runs"), mtime(BRIDGE / "brain_state.json")),
             "docs": (mtime(REPO / "SUIVI.md"), mtime(REPO / "CLAUDE.md"), mtime(BRIDGE / "operator_notes.md")),
+            "chatagent": chatagent.signature(),
         }
         for k, v in watch.items():
             if last.get(k, "∅") == v:
@@ -366,6 +367,8 @@ async def stream_gen(request: Request):
                 yield sse("brain", brain_summary())
             elif k == "docs":
                 yield sse("docs", {"suivi": v[0], "claude": v[1], "notes": v[2]})
+            elif k == "chatagent":
+                yield sse("chatagent", chatagent.agent_state())
         new_ev = ev_tail.new()
         if new_ev:
             yield sse("events", {"items": parse_events(new_ev)})
@@ -386,6 +389,12 @@ async def stream(request: Request):
 
 actions.CTX.update(bridge=BRIDGE, destinations=destinations)
 app.include_router(actions.router)
+app.include_router(chatagent.router)
+
+
+@app.on_event("startup")
+async def start_chat_auto():
+    app.state.chat_auto = asyncio.create_task(chatagent.auto_loop())
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
