@@ -124,6 +124,7 @@ class Bot:
         self._money_seen = []
         self.spiral_i = 0
         self.homes = 0
+        self.mine_color = CFG.get("mine_color", "amethyst")
         self.stuck_times = []
         self.was_in_game = False
         self.lost_snaps = 0
@@ -557,7 +558,7 @@ class Bot:
             self.read_money(img)
             if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
                 return True
-            targets = vision.crystal_targets(img)
+            targets = vision.crystal_targets(img, self.mine_color)
             if not targets:
                 no_target += 1
                 if no_target > 3:

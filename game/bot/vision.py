@@ -104,8 +104,14 @@ def find(img, name, thr=0.75, region=None, offsets=None):
 def crystal_targets(img, color="amethyst", radius=110, max_n=8):
     """Points de cristaux autour du personnage, triés par distance (pour viser au clic gauche)."""
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-    if color == "amethyst":
-        mask = cv2.inRange(hsv, (125, 90, 90), (160, 255, 255))
+    masks = {
+        "amethyst": lambda: cv2.inRange(hsv, (125, 90, 90), (160, 255, 255)),
+        "quartz": lambda: cv2.inRange(hsv, (0, 0, 180), (180, 40, 255)),        # blanc (2026-12-16)
+    }
+    if color == "any":
+        mask = masks["amethyst"]() | masks["quartz"]()
+    elif color in masks:
+        mask = masks[color]()
     else:
         return []
     cx, cy = CHAR
@@ -154,9 +160,11 @@ def _money_glyphs(img):
     out = []
     for g in groups:
         w = g[-1] - g[0] + 1
+        glyph = m[:, g[0]:g[-1] + 1]
+        if w <= 4 and int((glyph.sum(1) > 0).sum()) <= 5:
+            continue                    # séparateur des milliers (« 1.000 ») : petit et bas
         if w < 3 or w > 14:
             return None                 # pas des chiffres (panneau ouvert, autre écran)
-        glyph = m[:, g[0]:g[-1] + 1]
         out.append((w, cv2.resize(glyph * 255, GLYPH_SIZE, interpolation=cv2.INTER_NEAREST) > 127, glyph * 255))
     return out
 
@@ -186,7 +194,7 @@ def money(img, save_unknown=True):
             sc = float((g == tg).mean()) - (0.3 if abs(w - tw) > 2 else 0.0)
             if sc > score:
                 best, score = d, sc
-        if best is None or score < 0.88:
+        if best is None or score < 0.93:
             if save_unknown and time.time() - _last_unknown[0] > 60:
                 _last_unknown[0] = time.time()
                 try:
