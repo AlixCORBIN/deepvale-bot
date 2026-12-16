@@ -63,3 +63,6 @@ Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface a
 - 2026-12-16 12:30 Étape 1 (lecture seule) : service `web` (deepvale-web, 0,5 CPU, 256 Mo, uid 1000, racine en lecture
   seule, sans capacité), `bridge/` monté en lecture seule. Écran en direct (SSE), état du bot, revenus, événements,
   journal, suivi, mémoire. Demandes 1 à 8 ci-dessus.
+- 2026-12-16 12:35 Étape 2 (commandes) : pause, reprise, reload, STOP global (control/STOP + `pause`), coupure du
+  brain (control/BRAIN_OFF). Liste blanche, jeton CSRF, origine et type JSON vérifiés. Montages en écriture : `cmd.txt`,
+  `control/`. Note : `reload` arrête le bot tant qu'il n'est pas un service relancé automatiquement.

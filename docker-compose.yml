@@ -84,6 +84,9 @@ services:
       - "${WEB_BIND:-127.0.0.1}:${WEB_PORT:-6081}:8000"
     volumes:
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/bridge:ro
+      # Écritures autorisées : commandes au bot, drapeaux STOP et BRAIN_OFF (dossier control/, à créer).
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/cmd.txt:/bridge/cmd.txt:rw
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/control:/bridge/control:rw
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true

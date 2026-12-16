@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import security
+from . import actions, security
 
 BRIDGE = Path(os.environ.get("BRIDGE_DIR", "/bridge"))
 REPO = Path(os.environ.get("REPO_DIR", "/repo"))
@@ -122,6 +122,7 @@ def flags():
     return {
         "stop": (BRIDGE / "STOP").exists() or (ctl / "STOP").exists(),
         "stop_host": (BRIDGE / "STOP").exists(),
+        "stop_ctl": (ctl / "STOP").exists(),
         "brain_off": (BRIDGE / "BRAIN_OFF").exists() or (ctl / "BRAIN_OFF").exists(),
         "brain_off_host": (BRIDGE / "BRAIN_OFF").exists(),
         "writable": {
@@ -383,6 +384,8 @@ async def stream(request: Request):
                              headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"})
 
 
+actions.CTX.update(bridge=BRIDGE, destinations=destinations)
+app.include_router(actions.router)
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
