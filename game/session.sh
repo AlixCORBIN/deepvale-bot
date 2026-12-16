@@ -49,6 +49,9 @@ start_chrome() {
   rm -f "$PROFILE"/Singleton*
   [ -f "$PROFILE/Default/Preferences" ] && \
     sed -i 's/"exit_type":"Crashed"/"exit_type":"Normal"/' "$PROFILE/Default/Preferences"
+  # --remote-debugging-port : CDP sur 127.0.0.1 seulement (défaut de Chromium), dans le conteneur, non publié.
+  # Le bot s'en sert en lecture seule (trames websocket reçues, game/bot/netwatch.py) ; règle : on lit, on ne
+  # modifie pas.
   # --no-sandbox : le bac à sable de Chromium exige des espaces de noms que le seccomp Docker refuse.
   # Le conteneur compense : utilisateur non root, aucune capacité, no-new-privileges, racine en lecture seule.
   "$CHROME" \
@@ -58,6 +61,7 @@ start_chrome() {
     --no-first-run --no-default-browser-check --disable-default-apps \
     --password-store=basic --disable-features=Translate,MediaRouter \
     --hide-crash-restore-bubble --disable-infobars --lang=fr-FR \
+    --remote-debugging-port="${CDP_PORT:-9222}" \
     ${CHROME_GL_FLAGS:---use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist} \
     "$URL"
 }

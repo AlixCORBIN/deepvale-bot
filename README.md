@@ -19,12 +19,16 @@ La mémoire à long terme du superviseur est un fichier `CLAUDE.md` (modèle : [
 
 L'architecture s'inspire du guide écrit par le développeur du jeu pour les auteurs de bots. Merci pour ce guide.
 
-## La règle de la boîte noire
+## Règle : on lit, on ne modifie pas
 
-Le bot ne voit que **les pixels de l'écran** et n'agit qu'**au clavier et à la souris**, comme un joueur.
-Il ne lit ni le code du jeu, ni le DOM, ni la console, ni le réseau. Chromium tourne normalement (pas en headless)
-sur un écran virtuel. Le bot capture cet écran (`mss`), l'analyse avec OpenCV (couleurs, template matching)
-et envoie ses entrées avec `xdotool`.
+Le bot agit **uniquement au clavier et à la souris**, comme un joueur. Pour savoir ce qui se passe, il regarde
+**les pixels de l'écran** et lit **les messages que le navigateur reçoit du serveur** (trames websocket reçues, via le
+protocole de débogage de Chromium, lié à 127.0.0.1 dans le conteneur). Il n'envoie jamais de message forgé au serveur,
+n'injecte rien dans la page et ne modifie pas le jeu. Chromium tourne normalement (pas en headless) sur un écran
+virtuel ; le bot capture cet écran (`mss`), l'analyse avec OpenCV et envoie ses entrées avec `xdotool`.
+
+(Les premières versions s'interdisaient aussi toute lecture du réseau. Ce n'était pas une exigence du développeur du
+jeu, qui accepte les bots.)
 
 ## Architecture
 

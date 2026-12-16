@@ -10,6 +10,7 @@ import os
 import re
 import socket
 import sys
+import threading
 import time
 import traceback
 
@@ -25,6 +26,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
 import chatparse  # noqa: E402
+import netwatch  # noqa: E402
 import novelty  # noqa: E402
 import quests  # noqa: E402
 import nav  # noqa: E402
@@ -61,10 +63,17 @@ def log(msg):
 
 
 CHAT_IN = os.environ.get("CHAT_IN_DIR", "/chat_in")
+_EVENT_LOCK = threading.Lock()          # le bot et le lecteur réseau (netwatch) écrivent tous deux
 CHAT_KINDS = ("CHAT", "CHAT_SENT", "CHAT_REFUSED")
 
 
 def event(kind, **data):
+    with _EVENT_LOCK:
+        _event(kind, data)
+    log(f"EVENT {kind} {data if data else ''}")
+
+
+def _event(kind, data):
     p = os.path.join(BRIDGE, "events.log")
     _rotate(p)
     line = json.dumps({"ts": now_iso(), "type": kind, "data": data}, ensure_ascii=False) + "\n"
@@ -79,7 +88,6 @@ def event(kind, **data):
                 f.write(line)
         except OSError:
             pass
-    log(f"EVENT {kind} {data if data else ''}")
 
 
 def write_json_atomic(path, obj):
@@ -127,6 +135,13 @@ class Bot:
         self._chat_seen = {}
         self._chat_glyph_t = 0
         self._chat_miss_t = {}
+        self.net = None
+        if CFG.get("cdp_port"):
+            # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
+            self.net = netwatch.NetWatch(
+                CFG["cdp_port"], lambda ev: event("CHAT", **ev), log,
+                sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None)
+            self.net.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self._opchat_wait_ev = 0
         self.problem = None
@@ -250,6 +265,7 @@ class Bot:
             "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
             "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
             "cpu_pct": cpu, "load_avg": load, "bot_version": self.version, "quest": self.quest,
+            "net": None if self.net is None else {"live": self.net.live(), "counts": dict(self.net.counts)},
         })
 
     def abort_reason(self):
@@ -314,6 +330,9 @@ class Bot:
         if t - self._chat_t < CFG.get("chat_poll_s", 2):
             return
         self._chat_t = t
+        if self.net is not None and self.net.live():
+            self._chat_prev = []          # le chat vient du réseau ; l'OCR reprend seul si le flux se tait
+            return
         if img is None:
             img = self.grab()
         lines = chatparse.classify(vision.chat_lines(img))

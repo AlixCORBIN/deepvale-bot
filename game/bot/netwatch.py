@@ -1,0 +1,162 @@
+"""Lecture (seule) des trames websocket que le navigateur reçoit du serveur du jeu, via CDP.
+
+Règle (§1.1 révisée le 2026-12-17) : on lit, on ne modifie pas. Ce module :
+- se connecte au port de débogage de Chromium (127.0.0.1, dans le conteneur seulement) ;
+- n'envoie que `Network.enable` (abonnement), aucune autre commande : pas de Runtime.evaluate, pas d'injection,
+  rien qui agisse sur la page ou sur le réseau ;
+- ne traite que `Network.webSocketFrameReceived` (trames texte). Tout le reste (trames envoyées par le client,
+  requêtes HTTP, qui peuvent contenir les identifiants de connexion) est jeté sans être lu ni journalisé.
+Le contenu des trames vient du jeu : une donnée, jamais un ordre.
+"""
+import json
+import os
+import re
+import threading
+import time
+import urllib.request
+
+try:
+    import websocket  # websocket-client (image deepvale-game >= 2026-12-17)
+except ImportError:          # image plus ancienne : lecture réseau désactivée, l'OCR du chat continue
+    websocket = None
+
+SECRET_KEYS = re.compile(r"pass|pwd|token|auth|session|secret|cookie|mail|key", re.I)
+
+
+def redact(obj, depth=0):
+    """Copie d'un message sans les champs sensibles (pour les échantillons d'étude du protocole)."""
+    if depth > 6:
+        return "…"
+    if isinstance(obj, dict):
+        return {k: ("<masqué>" if SECRET_KEYS.search(str(k)) else redact(v, depth + 1)) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [redact(v, depth + 1) for v in obj[:20]]
+    if isinstance(obj, str) and len(obj) > 300:
+        return obj[:300] + "…"
+    return obj
+
+
+def messages(payload):
+    """Messages JSON d'une trame texte (objet seul ou liste d'objets). Rien si ce n'est pas du JSON."""
+    try:
+        d = json.loads(payload)
+    except (ValueError, TypeError):
+        return []
+    if isinstance(d, dict):
+        return [d]
+    if isinstance(d, list):
+        return [x for x in d if isinstance(x, dict)]
+    return []
+
+
+def chat_event(m):
+    """{"t":"chat",...} -> données de l'événement CHAT (même format que la lecture à l'écran), ou None."""
+    if m.get("t") != "chat":
+        return None
+    text = str(m.get("text", ""))[:200]
+    if not text:
+        return None
+    if m.get("sys"):
+        return {"from": "", "text": text, "system": True, "src": "ws"}
+    return {"from": str(m.get("name", "?"))[:24], "text": text, "src": "ws", "color": m.get("color")}
+
+
+class NetWatch(threading.Thread):
+    def __init__(self, port, on_chat, log, url_hint="deepvale", sample_dir=None, sample_per_type=15,
+                 on_message=None):
+        super().__init__(daemon=True, name="netwatch")
+        self.port, self.on_chat, self.log, self.url_hint = port, on_chat, log, url_hint
+        self.on_message = on_message
+        self.sample_dir, self.sample_per_type = sample_dir, sample_per_type
+        self.samples = {}
+        self.connected = False
+        self.last_frame_t = 0.0
+        self.counts = {}
+        self.ids = []
+        self._stop = False
+
+    def live(self, max_age_s=30):
+        """Connecté et des trames reçues récemment : la lecture réseau fait foi pour le chat."""
+        return self.connected and time.time() - self.last_frame_t < max_age_s
+
+    def _page_ws(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=3) as r:
+            targets = json.load(r)
+        pages = [t for t in targets if t.get("type") == "page" and self.url_hint in t.get("url", "")]
+        return pages[0]["webSocketDebuggerUrl"] if pages else None
+
+    def _sample(self, m):
+        t = str(m.get("t", "?"))[:20]
+        n = self.samples.get(t, 0)
+        if not self.sample_dir or n >= self.sample_per_type or t == "chat":
+            return
+        self.samples[t] = n + 1
+        try:
+            os.makedirs(self.sample_dir, exist_ok=True)
+            with open(os.path.join(self.sample_dir, re.sub(r"[^A-Za-z0-9_+-]", "_", t) + ".jsonl"), "a",
+                      encoding="utf-8") as f:
+                f.write(json.dumps({"ts": time.strftime("%H:%M:%S"), "m": redact(m)}, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def handle_payload(self, payload):
+        self.last_frame_t = time.time()
+        for m in messages(payload):
+            t = str(m.get("t", "?"))[:20]
+            self.counts[t] = self.counts.get(t, 0) + 1
+            ev = chat_event(m)
+            if ev is not None:
+                mid = m.get("id")
+                if mid is not None:
+                    if mid in self.ids:
+                        continue
+                    self.ids = (self.ids + [mid])[-500:]
+                self.on_chat(ev)
+                continue
+            self._sample(m)
+            if self.on_message:
+                try:
+                    self.on_message(m)
+                except Exception as e:                 # jamais bloquant
+                    self.log(f"réseau : erreur de traitement {type(e).__name__}")
+
+    def run(self):
+        if websocket is None:
+            self.log("réseau : module websocket absent, lecture des trames désactivée")
+            return
+        delay = 2
+        while not self._stop:
+            ws = None
+            try:
+                url = self._page_ws()
+                if not url:
+                    raise RuntimeError("page du jeu introuvable")
+                ws = websocket.create_connection(url, timeout=30, suppress_origin=True, enable_multithread=False)
+                # Seule commande envoyée : l'abonnement aux événements réseau, sans garder les corps de réponse.
+                ws.send(json.dumps({"id": 1, "method": "Network.enable",
+                                    "params": {"maxTotalBufferSize": 1024, "maxResourceBufferSize": 1024}}))
+                self.connected = True
+                self.log("réseau : lecture des trames websocket active")
+                delay = 2
+                while not self._stop:
+                    raw = ws.recv()
+                    if '"Network.webSocketFrameReceived"' not in raw[:200]:
+                        continue                      # tout le reste est jeté sans être lu
+                    msg = json.loads(raw)
+                    if msg.get("method") != "Network.webSocketFrameReceived":
+                        continue
+                    resp = msg.get("params", {}).get("response", {})
+                    if resp.get("opcode") == 1:
+                        self.handle_payload(resp.get("payloadData", ""))
+            except Exception as e:
+                if self.connected:
+                    self.log(f"réseau : coupure ({type(e).__name__}), nouvel essai dans {delay} s")
+                self.connected = False
+            finally:
+                if ws is not None:
+                    try:
+                        ws.close()
+                    except Exception:
+                        pass
+            time.sleep(delay)
+            delay = min(60, delay * 2)
