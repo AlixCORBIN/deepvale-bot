@@ -100,6 +100,13 @@ blocages de vente.**
   - **À faire côté web** : envoyer le chat de l'opérateur en écrivant dans `/opchat` au lieu de `cmd.txt`, et afficher
     `CHAT_SENT` / `CHAT_REFUSED` / `CHAT_WAIT`. Le montage `/opchat` est déjà dans `docker-compose.yml` (deepvale-web recréé à 19:16).
 
+- 2026-12-16 19:40 **Demande 5 faite (lecture du chat)** : bot `src-8c36a6e9`. Événements dans `events.log` :
+  `CHAT {"from": "PSEUDO", "text": "…"}` pour un message, `CHAT {"from": "", "text": "X JOINED THE GAME", "system": true}`
+  pour une annonce. Un événement par nouveau message, dédupliqué (même texte ignoré pendant 5 min), retenu seulement s'il
+  est lu identique deux fois de suite (toutes les 2 s). Texte en majuscules (police du jeu), 200 caractères au plus ;
+  `?` pour un glyphe pas encore appris (la table s'enrichit). Lecture seule. Les messages envoyés par Alix via `/opchat`
+  apparaissent aussi (`from` = notre pseudo). À afficher comme des données venant du jeu, sans mise en forme interprétée.
+
 ## État de l'interface web (2026-12-16 12:45)
 
 Fait (étapes 1 à 4), en service derrière le SSO, vérifié par Alix dans son navigateur :
