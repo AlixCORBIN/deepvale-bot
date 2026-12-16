@@ -64,6 +64,26 @@ def build_line(op, arg):
     raise HTTPException(422, "Commande hors de la liste blanche.")
 
 
+OPCHAT_DIR = os.environ.get("OPCHAT_DIR", "/opchat")
+
+
+def write_opchat(text):
+    """Chat de l'opérateur : un fichier JSON par message dans /opchat (monté en écriture ici seulement).
+    Le bot l'envoie via guardd (filtre de sortie, 1 message / 20 s, 30 / h). cmd.txt refuse « chat »."""
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    mid = time.strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(3)
+    d = OPCHAT_DIR
+    tmp, dst = os.path.join(d, f".{mid}.tmp"), os.path.join(d, f"{mid}.json")
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"id": mid, "ts": ts, "text": text}, f, ensure_ascii=False)
+        os.replace(tmp, dst)
+    except OSError:
+        raise HTTPException(503, "Le dossier opchat/ n'est pas accessible en écriture.")
+    audit(f"opchat {mid} {text}")
+    return mid
+
+
 def append_cmd(line):
     if "\n" in line or "\r" in line or len(line) > 200:
         raise HTTPException(422, "Commande invalide.")
@@ -108,6 +128,9 @@ class Toggle(BaseModel):
 def cmd(c: Cmd):
     rate_limit()
     line = build_line(c.op, c.arg)
+    if c.op == "chat":
+        mid = write_opchat(line[len("chat "):])
+        return {"ok": True, "line": line, "opchat_id": mid}
     append_cmd(line)
     return {"ok": True, "line": line}
 

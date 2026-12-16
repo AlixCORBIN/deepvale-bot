@@ -22,7 +22,10 @@ def test_origine_et_type(client):
     assert client.post("/api/cmd", json={"op": "pause"}, headers=H(client, **{"Sec-Fetch-Site": "cross-site"})).status_code == 403
 
 
-def test_liste_blanche(client):
+def test_liste_blanche(client, tmp_path, monkeypatch):
+    import json
+    from app import actions
+    monkeypatch.setattr(actions, "OPCHAT_DIR", str(tmp_path))
     h = H(client)
     for body in ({"op": "click", "arg": "1 2"}, {"op": "hold", "arg": "w 5000"}, {"op": "pause", "arg": "x"},
                  {"op": "move_to", "arg": "secret"}, {"op": "move_to", "arg": "field\nreload"},
@@ -33,8 +36,10 @@ def test_liste_blanche(client):
     for body in ({"op": "pause"}, {"op": "resume"}, {"op": "reload"}, {"op": "move_to", "arg": "sell"},
                  {"op": "chat", "arg": "  bonjour   tout le monde "}):
         assert client.post("/api/cmd", json=body, headers=h).status_code == 200, body
-    assert (client.bridge / "cmd.txt").read_text().splitlines() == [
-        "pause", "resume", "reload", "move_to sell", "chat bonjour tout le monde"]
+    assert (client.bridge / "cmd.txt").read_text().splitlines() == ["pause", "resume", "reload", "move_to sell"]
+    files = list(tmp_path.glob("*.json"))
+    assert len(files) == 1 and not list(tmp_path.glob(".*"))
+    assert json.loads(files[0].read_text())["text"] == "bonjour tout le monde"
 
 
 def test_stop_et_brain(client):
