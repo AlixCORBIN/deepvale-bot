@@ -207,3 +207,53 @@ def money(img, save_unknown=True):
         s += best
         confs.append(score)
     return int(s), min(confs)
+
+
+def color_mask(img, color):
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    ranges = {"amethyst": ((125, 90, 90), (160, 255, 255)), "quartz": ((0, 0, 180), (180, 40, 255)),
+              "emerald": ((65, 100, 140), (95, 255, 255))}
+    lo, hi = ranges[color]
+    m = cv2.inRange(hsv, lo, hi)
+    m[:90, :300] = 0          # HUD (sac, argent)
+    m[600:, 440:840] = 0      # barre d'objets
+    m[:, 1230:] = 0           # icônes de droite
+    return m
+
+
+def field_ratio(img, color, half=(90, 50)):
+    """Part de la couleur du champ autour du personnage."""
+    cx, cy = CHAR
+    w, h = half
+    return float((color_mask(img, color)[cy - h:cy + h, cx - w:cx + w] > 0).mean())
+
+
+def field_direction(img, color, min_density=0.25):
+    """Point dense du champ le plus proche (x, y écran) ou None. Densité = moyenne sur 61x61 px."""
+    import numpy as _np
+    m = (color_mask(img, color) > 0).astype(_np.float32)
+    d = cv2.blur(m, (61, 61))
+    ys, xs = _np.where(d >= min_density)
+    if len(xs) == 0:
+        return None
+    cx, cy = CHAR
+    i = int(_np.argmin((xs - cx) ** 2 + ((ys - cy) * 1.8) ** 2))
+    return int(xs[i]), int(ys[i])
+
+
+def dense_only(img, targets, color, min_density=0.10):
+    """Garde les cibles situées dans le champ (densité locale de la couleur), pas les gros cristaux décoratifs isolés."""
+    if not targets:
+        return targets
+    d = cv2.blur((color_mask(img, color) > 0).astype("float32"), (91, 91))
+    return [(x, y) for x, y in targets if d[min(y, d.shape[0] - 1), min(x, d.shape[1] - 1)] >= min_density]
+
+
+def field_centroid(img, color, min_density=0.12):
+    """Centre de masse de la zone dense du champ (x, y écran) ou None."""
+    import numpy as _np
+    d = cv2.blur((color_mask(img, color) > 0).astype(_np.float32), (91, 91))
+    ys, xs = _np.where(d >= min_density)
+    if len(xs) < 500:
+        return None
+    return int(xs.mean()), int(ys.mean())
