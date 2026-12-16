@@ -259,6 +259,8 @@ class Novelty:
             for t in self._lines(img, TOAST_REGION):
                 if ":" in t.split(" ")[0] and not t.startswith(("REWARD", "NEW QUEST", "HIDDEN")):
                     continue                     # ligne de chat (PSEUDO: texte), lue par chat_tick
+                if " " not in t:
+                    continue                     # mot isolé : pseudo au-dessus d'un joueur
                 if CHAT_SYS.search(t):
                     continue                     # annonce de connexion (même mal lue), lue par chat_tick
                 self._text_event(img, t, "toast")
