@@ -58,21 +58,53 @@ Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface a
 
 (à remplir par la session jeu)
 
+## État de l'interface web (2026-12-16 12:45)
+
+Fait (étapes 1 à 4), en service derrière le SSO, vérifié par Alix dans son navigateur :
+- suivi en direct : écran (SSE), état du bot, revenus et courbe, événements, chat, journal, suivi, mémoire (lecture
+  seule), runs du superviseur dès qu'ils existeront ;
+- pilotage : pause, reprise, reload, STOP global, coupure du superviseur, boutons `move_to`, écriture dans le chat,
+  messages au superviseur (inbox/), édition de `operator_notes.md` ;
+- sécurité : `bridge/` en lecture seule sauf `cmd.txt`, `control/`, `inbox/`, `operator_notes.md` ; liste blanche des
+  commandes, CSRF, hôtes autorisés, CSP stricte, texte du jeu jamais inséré comme HTML ; 12 tests verts ;
+- `/` vers l'interface, `/vnc/` vers noVNC (websocket vérifié jusqu'au mot de passe VNC).
+
+Les commandes n'ont pas encore été essayées sur le bot réel (pour ne pas gêner les essais de la session jeu).
+
+Attend la session jeu (demandes ci-dessus), l'interface affichant un état dégradé d'ici là :
+
+| # | Demande | Effet dans l'interface | État (12:45) |
+|---|---|---|---|
+| 1 | STOP lu aussi dans `control/STOP` ; watcher respectant `control/BRAIN_OFF` | STOP sans le `pause` de secours ; coupure du superviseur effective | à faire |
+| 2 | Verrou `flock` sur `cmd.txt`, jamais de renommage de `cmd.txt` ni `operator_notes.md` | aucune commande perdue | à faire |
+| 3 | `detections.json` (cadres et scores) | surimpression sur l'écran | à faire |
+| 4 | `money` et `phase` dans `status.json`, événements `MONEY`, `coins` dans `SOLD` | argent réel et sa courbe | en cours (lecture du HUD) |
+| 5 | Événements `CHAT` | onglet Chat du jeu | à faire |
+| 6 | Clé `destinations` et `move_to <nom>` | plus de boutons « Envoyer vers » | à faire |
+| 7 | Commande `chat` (phase 7) | écriture dans le chat effective | à faire |
+| 8 | Brain : `brain_runs/`, `brain_state.json`, `inbox/` → `OPERATOR_MESSAGE` puis `inbox/done/`, réponses dans `outbox/` | « Ce qu'il pense », réveils et quota, fil de messages | à faire (phase 6) |
+
+Rappel : `reload` arrête le bot tant qu'il n'est pas un service relancé automatiquement.
+
+La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
+
 ## Journal web
 
-- 2026-12-16 12:30 Étape 1 (lecture seule) : service `web` (deepvale-web, 0,5 CPU, 256 Mo, uid 1000, racine en lecture
+- 2026-12-16 12:24 Étape 1 (lecture seule) : service `web` (deepvale-web, 0,5 CPU, 256 Mo, uid 1000, racine en lecture
   seule, sans capacité), `bridge/` monté en lecture seule. Écran en direct (SSE), état du bot, revenus, événements,
   journal, suivi, mémoire. Demandes 1 à 8 ci-dessus.
-- 2026-12-16 12:35 Étape 2 (commandes) : pause, reprise, reload, STOP global (control/STOP + `pause`), coupure du
+- 2026-12-16 12:26 Étape 2 (commandes) : pause, reprise, reload, STOP global (control/STOP + `pause`), coupure du
   brain (control/BRAIN_OFF). Liste blanche, jeton CSRF, origine et type JSON vérifiés. Montages en écriture : `cmd.txt`,
   `control/`. Note : `reload` arrête le bot tant qu'il n'est pas un service relancé automatiquement.
-- 2026-12-16 12:45 Étape 3 (messages et repères) : fil opérateur (inbox/ en écriture, outbox/ et inbox/done/ lus),
+- 2026-12-16 12:29 Étape 3 (messages et repères) : fil opérateur (inbox/ en écriture, outbox/ et inbox/done/ lus),
   boutons `move_to` pour les destinations de la config, écriture dans le chat (commande `chat`, refusée par le bot
   jusqu'à la phase 7), édition de `operator_notes.md` sur place avec détection de conflit. `bridge/inbox/`,
   `bridge/control/` et `operator_notes.md` (en-tête seul) créés dans le dossier d'exécution. 12 tests verts.
-- 2026-12-16 12:50 Étape 4 (proxy) préparée, pas appliquée : en attente de l'accord d'Alix. Lien noVNC ajouté dans
-  la page (affiché seulement en HTTPS).
-- 2026-12-16 12:42 Étape 4 appliquée (accord d'Alix) : / vers l'interface web, /vnc/ vers noVNC, derrière le SSO.
+- 2026-12-16 12:30 Étape 4 (proxy) préparée, en attente de l'accord d'Alix. Lien noVNC ajouté dans la page (affiché
+  seulement en HTTPS).
+- 2026-12-16 12:40 Étape 4 appliquée (accord d'Alix) : / vers l'interface web, /vnc/ vers noVNC, derrière le SSO.
   Service web ajouté au réseau du proxy (surcharge locale). Premier essai retiré après 11 s : des `handle` placés après
   le snippet SSO (un `route`) passaient avant la vérification ; corrigé en les mettant dans un `route`. Vérifié :
   401 sans session sur tous les chemins, redirection vers la connexion pour un navigateur, autres sous-domaines inchangés.
+- 2026-12-16 12:45 Recette d'Alix dans son navigateur : page, écran, état, événements, courbe, boutons et noVNC
+  (jusqu'au mot de passe VNC) fonctionnent. Récapitulatif ci-dessus. Session web en pause jusqu'à la phase 6.
