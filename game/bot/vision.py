@@ -343,3 +343,123 @@ def chat_lines(img, max_lines=10):
             break
         lines.append((txt, unk, keys))
     return lines
+
+
+# ------------------------------------------------------------------ texte à l'écran (police bitmap du jeu)
+def _ink(img, dark=False):
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    h, s, v = hsv[..., 0].astype(int), hsv[..., 1].astype(int), hsv[..., 2].astype(int)
+    if dark:                                         # texte sombre sur étiquette claire (noms des PNJ)
+        return v < 90
+    return ((s < 90) & (v > 150)) | ((h >= 18) & (h <= 42) & (s > 60) & (v > 150))
+
+
+def _runs_mask(a, min_len):
+    """Masque des pixels appartenant à une suite horizontale d'au moins min_len pixels vrais."""
+    out = np.zeros_like(a)
+    for r in range(a.shape[0]):
+        row = a[r]
+        if row.sum() < min_len:
+            continue
+        d = np.diff(np.concatenate(([0], row.astype(np.int8), [0])))
+        starts, ends = np.where(d == 1)[0], np.where(d == -1)[0]
+        for s0, e0 in zip(starts, ends):
+            if e0 - s0 >= min_len:
+                out[r, s0:e0] = True
+    return out
+
+
+def _strip_lines(ink):
+    """Retire les cadres (traits de plus de 30 px de long ou 18 px de haut) : un glyphe fait au plus 12 x 14."""
+    lines = _runs_mask(ink, 30) | _runs_mask(ink.T, 18).T
+    return ink & ~lines
+
+
+def _decode_row(ink, top, x0, ncols):
+    """Décode une ligne de glyphes 5x7 (pixels doublés) dont le haut est à `top`, à partir de x0."""
+    font = _load_chat_font()
+    H, W = ink.shape
+    ncols = min(ncols, (W - x0) // 2)
+    if ncols <= 0 or top + 14 > H:
+        return "", 0, 0
+    blk = ink[top:top + 14, x0:x0 + 2 * ncols].reshape(7, 2, ncols, 2).mean((1, 3)) > 0.5
+    col = blk.any(0)
+    out, unknown, known, c, last_end = [], 0, 0, 0, None
+    while c < ncols:
+        if not col[c]:
+            c += 1
+            continue
+        s0 = c
+        while c < ncols and col[c]:
+            c += 1
+        if last_end is not None:
+            gap = s0 - last_end
+            if gap > 12:
+                out.append("  ")
+            elif gap >= 3:
+                out.append(" ")
+        last_end = c
+        bits = blk[:, s0:c].reshape(-1)
+        best, bd, second = None, 99, 99
+        for ref, ch in font.get(c - s0, ()):
+            d = int((ref != bits).sum())
+            if d < bd:
+                best, bd, second = ch, d, bd
+            elif d < second:
+                second = d
+        if best is not None and bd <= 2 and second > bd:
+            out.append(best)
+            known += 1
+        else:
+            out.append("?")
+            unknown += 1
+    return "".join(out).strip(), unknown, known
+
+
+def read_text(img, region, dark=False, min_known=2):
+    """Lignes de texte (police du jeu) dans region=(x1, y1, x2, y2) : [(y_écran, texte, inconnus)].
+    Cherche le haut de chaque ligne et l'alignement de la grille (pixels doublés) qui décode le mieux."""
+    x1, y1, x2, y2 = region
+    ink = _strip_lines(_ink(img[y1:y2, x1:x2], dark))
+    rows = ink.sum(1)
+    thr = max(4, int(0.01 * ink.shape[1]))
+    lines, y = [], 0
+    H = ink.shape[0]
+    while y < H - 13:
+        if rows[y] < thr:
+            y += 1
+            continue
+        best = None
+        for top in (y - 1, y, y + 1):
+            if top < 0 or top + 14 > H:
+                continue
+            for x0 in (0, 1):                      # seule la parité de la grille compte
+                txt, unk, known = _decode_row(ink, top, x0, (ink.shape[1] - x0) // 2)
+                alnum = sum(c.isalnum() for c in txt)
+                other = len(txt.replace(" ", "")) - alnum
+                score = alnum - 2 * unk - other
+                if best is None or score > best[0]:
+                    best = (score, top, txt, unk, alnum, other)
+        if best and best[4] >= max(3, min_known) and best[4] >= 0.6 * (best[4] + best[5]):
+            lines.append((y1 + best[1], best[2], best[3]))
+            y = best[1] + 15
+        else:
+            y += 2
+    return lines
+
+
+def clean_text(txt):
+    """Retire les débris (icônes lues comme « ? », points isolés) en début et fin de ligne, et les groupes
+    séparés par un grand blanc qui ne contiennent presque rien."""
+    groups = [g.strip() for g in txt.split("  ")]
+    groups = [g for g in groups if sum(c.isalnum() for c in g) >= 2]
+    out = []
+    for g in groups:
+        toks = g.split(" ")
+        while toks and not any(c.isalnum() for c in toks[0]):
+            toks.pop(0)
+        while toks and not any(c.isalnum() for c in toks[-1]):
+            toks.pop()
+        if toks:
+            out.append(" ".join(toks))
+    return "  ".join(out)

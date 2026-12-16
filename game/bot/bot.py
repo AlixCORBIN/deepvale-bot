@@ -24,6 +24,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
+import novelty  # noqa: E402
 import nav  # noqa: E402
 import vision  # noqa: E402
 
@@ -109,6 +110,7 @@ class Bot:
         self._chat_prev = []
         self._chat_seen = {}
         self._chat_glyph_t = 0
+        self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self._opchat_wait_ev = 0
         self.problem = None
         self.cycle_count = 0
@@ -802,6 +804,7 @@ class Bot:
         self.was_in_game = True
         self.opchat_tick(img)
         self.chat_tick(img)
+        self.novelty.tick(img, zone=self.location or self.state)
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct
