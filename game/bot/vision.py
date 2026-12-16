@@ -213,8 +213,11 @@ def color_mask(img, color):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     ranges = {"amethyst": ((125, 90, 90), (160, 255, 255)), "quartz": ((0, 0, 180), (180, 40, 255)),
               "emerald": ((65, 100, 140), (95, 255, 255))}
-    lo, hi = ranges[color]
-    m = cv2.inRange(hsv, lo, hi)
+    if color == "any":           # champ du Prism Monolith : les trois couleurs mêlées
+        m = sum(cv2.inRange(hsv, lo, hi) for lo, hi in ranges.values()).clip(0, 255).astype("uint8")
+    else:
+        lo, hi = ranges[color]
+        m = cv2.inRange(hsv, lo, hi)
     m[:90, :300] = 0          # HUD (sac, argent)
     m[600:, 440:840] = 0      # barre d'objets
     m[:, 1230:] = 0           # icônes de droite

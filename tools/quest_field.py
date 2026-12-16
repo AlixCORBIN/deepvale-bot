@@ -30,7 +30,7 @@ _raw_targets = v.crystal_targets
 
 
 def _field_targets(img, color, *a, **k):
-    return v.dense_only(img, _raw_targets(img, color, *a, **k), FIELD)
+    return v.dense_only(img, _raw_targets(img, color, *a, **k), 'any' if FIELD == 'prism' else FIELD)
 
 
 v.crystal_targets = _field_targets       # le minage ignore les cristaux décoratifs hors du champ
@@ -109,7 +109,43 @@ def route_emerald():
     return ok
 
 
-ROUTE = {'quartz': route_quartz, 'emerald': route_emerald}[FIELD]
+def route_prism():
+    """Point d'apparition -> pont à l'est -> chemin entre l'île et la falaise -> escaliers nord -> plateau du Prism."""
+    b.go_home('prisme')
+    for _ in range(3):           # depuis l'apparition, le pont est au bord de l'écran, sous les icônes
+        if v.find(b.grab(), 'bridge_e', 0.85)[0] is not None:
+            break
+        nav.goto(200, -50, log=q)
+    snap('approche')
+    b.servo('bridge_e', (-200, -10), 0.85, tol=30)              # sur le chemin de terre, à l'ouest du pont
+    ok = (b.servo('bridge_e', (-50, 10), 0.85, tol=20)          # entrée ouest du pont
+          and b.servo('bridge_e', (110, 10), 0.85, tol=20)       # sur le pont, côté est
+          and b.servo('bridge_e', (390, -10), 0.85, tol=25))     # chemin au nord-est du pont
+    snap('pont')
+    if not ok:
+        print('pont non atteint', flush=True)
+    for dx, dy in ((80, -110), (60, -150)):
+        nav.goto(dx, dy, log=q)
+    for _ in range(4):
+        if v.find(b.grab(), 'stairs_n', 0.85)[0] is not None:
+            break
+        nav.goto(-40, -100, log=q)
+    snap('avant_servo')
+    b.servo('stairs_n', (-30, 135), 0.8, tol=25)          # sur le chemin, sous les escaliers
+    if not b.servo('stairs_n', (-110, 75), 0.8, tol=15):  # marche du bas
+        print('escaliers nord non atteints', flush=True)
+        return False
+    for _ in range(4):
+        nav.step('up+right', 500)
+    nav.step('up', 600)
+    snap('haut')
+    for dx, dy in ((-60, -130), (-150, -120)):
+        nav.goto(dx, dy, log=q)
+    snap('terrasse')
+    return enter_field('any')
+
+
+ROUTE = {'quartz': route_quartz, 'emerald': route_emerald, 'prism': route_prism}[FIELD]
 done = fails = 0
 while done < N and fails < 3:
     t = time.time(); b.state = 'GO_SELL'
