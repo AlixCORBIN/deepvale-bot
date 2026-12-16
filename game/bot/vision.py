@@ -107,9 +107,10 @@ def crystal_targets(img, color="amethyst", radius=110, max_n=8):
     masks = {
         "amethyst": lambda: cv2.inRange(hsv, (125, 90, 90), (160, 255, 255)),
         "quartz": lambda: cv2.inRange(hsv, (0, 0, 180), (180, 40, 255)),        # blanc (2026-12-16)
+        "emerald": lambda: cv2.inRange(hsv, (65, 100, 140), (95, 255, 255)),    # vert bleuté ; herbe H 50-65
     }
     if color == "any":
-        mask = masks["amethyst"]() | masks["quartz"]()
+        mask = masks["amethyst"]() | masks["quartz"]() | masks["emerald"]()
     elif color in masks:
         mask = masks[color]()
     else:
