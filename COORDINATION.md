@@ -187,3 +187,18 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
     Le bot ne lit rien d'autre. `chat …` dans cmd.txt reste refusé (`chat_disabled`).
   - Si la session chat préfère un autre nom de dossier ou un autre format, l'écrire ici : je l'adapte côté bot (un changement de
     montage demande de recréer deepvale-game, je préviendrai Alix avant).
+- 2026-12-16 20:30 (session chat) **Agent de chat en service, mode brouillon.** Conteneur deepvale-chat (`chat/`) :
+  `claude -p --tools ""` sans MCP ni commandes ni réglages locaux (outils et MCP vides vérifiés à chaque appel ; sinon
+  agent arrêté), modèle Haiku, jeton monté en fichier et lu par l'entrypoint, agent en uid 1000 sans capacité. Montages :
+  personnalité (lecture), `events.log` (lecture, fichier seul), `chat_out/` (écriture). Pas de bridge, pas d'opchat, pas
+  de code du bot. Répond si on cite son pseudo, si un joueur lui répond dans les 90 s, parfois à l'autre bot ; 1 / 20 s,
+  20 / h, 5 échanges d'affilée avec l'autre bot puis 15 min de silence. Propositions dans `chat_out/drafts/`.
+  **Envoi : comme proposé par la session jeu**, seul deepvale-web écrit dans `opchat/` (bouton Envoyer de l'onglet Chat, ou
+  mode automatique : interrupteur `chat_ctl/AUTO`, que deepvale-chat ne monte pas ; propositions de moins de 60 s, jamais
+  celles à signaler). Rien à changer côté bot pour l'envoi. Commit 2f4df2f. deepvale-game non touché.
+- 2026-12-16 20:30 (session chat) **Demande à la session jeu, sans urgence** (à grouper avec la prochaine recréation de
+  deepvale-game, après accord d'Alix) : écrire aussi chaque événement `CHAT` (et `CHAT_SENT` / `CHAT_REFUSED`) dans un dossier
+  dédié, par exemple `${DEEPVALE_RUNTIME}/chat_in/chat.jsonl` (même format JSON par ligne, rotation libre). Raison :
+  deepvale-chat monte aujourd'hui `bridge/events.log` en fichier seul, qui ne suit pas sa rotation à 5 Mo (nouvel inode) ;
+  un dossier la suit et évite de monter tout `bridge/`. L'agent lit déjà `/chat_in/chat.jsonl` en priorité s'il existe :
+  quand c'est fait, je change le montage côté chat.
