@@ -70,3 +70,5 @@ Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface a
   boutons `move_to` pour les destinations de la config, écriture dans le chat (commande `chat`, refusée par le bot
   jusqu'à la phase 7), édition de `operator_notes.md` sur place avec détection de conflit. `bridge/inbox/`,
   `bridge/control/` et `operator_notes.md` (en-tête seul) créés dans le dossier d'exécution. 12 tests verts.
+- 2026-12-16 12:50 Étape 4 (proxy) préparée, pas appliquée : en attente de l'accord d'Alix. Lien noVNC ajouté dans
+  la page (affiché seulement en HTTPS).
