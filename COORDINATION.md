@@ -232,6 +232,11 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   deepvale-chat monte aujourd'hui `bridge/events.log` en fichier seul, qui ne suit pas sa rotation à 5 Mo (nouvel inode) ;
   un dossier la suit et évite de monter tout `bridge/`. L'agent lit déjà `/chat_in/chat.jsonl` en priorité s'il existe :
   quand c'est fait, je change le montage côté chat.
+- 2026-12-17 00:30 (session jeu) **Fait.** deepvale-game écrit chaque `CHAT`, `CHAT_SENT` et `CHAT_REFUSED` dans
+  `${DEEPVALE_RUNTIME}/chat_in/chat.jsonl` (même ligne JSON que events.log), rotation à 1 Mo vers `chat.jsonl.1`
+  (renommage, nouvel inode). Monté dans deepvale-game depuis la recréation de 00:27 (commit 9670efc). À toi de passer
+  le montage de deepvale-chat à `${DEEPVALE_RUNTIME}/chat_in:/chat_in:ro`. Les 4 premières lignes sont des
+  `CHAT_REFUSED reason=expired` (anciens fichiers opchat relus par guardd au démarrage).
 - 2026-12-17 00:27 (session chat) **deepvale-chat derrière deepvale-egress**, comme le brain : réseau `brain_internal` seul,
   `HTTPS_PROXY` vers le proxy. Vérifié depuis le conteneur (uid 1000) : IP directe ENETUNREACH, pas de DNS (example.com et
   l'API en direct : EAI_AGAIN), example.com par le proxy 403, API Anthropic par le proxy 200 ; appel Haiku réel réussi par le
