@@ -70,6 +70,13 @@ def _ms_for(direction, rx, ry):
     return int(max(MIN_MS, min(MAX_MS, ms)))
 
 
+class Aborted(Exception):
+    """Déplacement interrompu (plus en jeu, délai dépassé, STOP...)."""
+
+
+ABORT = None   # fonction posée par le bot : renvoie un motif (str) pour interrompre, sinon None
+
+
 def goto(dx, dy, tol=14, max_steps=60, log=print):
     """Rejoint (dx, dy) relatif au personnage. Renvoie (ok, reste_dx, reste_dy)."""
     rx, ry = float(dx), float(dy)
@@ -79,6 +86,10 @@ def goto(dx, dy, tol=14, max_steps=60, log=print):
     prefer = None        # direction bloquée avant un contournement : à retenter en premier
     with mss.MSS() as sct:
         for _ in range(max_steps):
+            if ABORT is not None:
+                why = ABORT()
+                if why:
+                    raise Aborted(why)
             if abs(rx) <= tol and abs(ry) <= tol:
                 return True, rx, ry
             h = "right" if rx > 0 else "left"

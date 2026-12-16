@@ -110,6 +110,14 @@ class Bot:
         self.version = bot_version()
         self.cycles = []               # (durée s, unités) des derniers cycles
         self.sell_fails = 0
+        self._last_abort_check = 0
+        self._status_t = 0
+        self._cpu_prev, self._cpu_last = None, None
+        self.money = None
+        self.spiral_i = 0
+        self.homes = 0
+        self.render_fps, self.render_t, self.render_slow = None, 0, 0
+        nav.ABORT = self.abort_reason
 
     # ------------------------------------------------------------ capture
     def grab(self):
@@ -123,15 +131,66 @@ class Bot:
             self.last_frame_write = t
         return img
 
+    # ------------------------------------------------------------ santé : rendu et CPU
+    def measure_render_fps(self, dur=1.0):
+        """Images distinctes par seconde rendues par le jeu (zone centrale, sous-échantillonnée)."""
+        mon = {"left": 240, "top": 120, "width": 800, "height": 480}
+        prev, n, t0 = None, 0, time.time()
+        while time.time() - t0 < dur:
+            a = np.array(self.sct.grab(mon))[::4, ::4]
+            if prev is None or not np.array_equal(a, prev):
+                n += 1
+            prev = a
+            time.sleep(0.005)
+        return round(n / dur, 1)
+
+    def check_render(self):
+        """Mesure périodique ; deux mesures lentes d'affilée => RENDER_SLOW + pause."""
+        if time.time() - self.render_t < CFG["render_check_every_s"]:
+            return
+        self.render_t = time.time()
+        self.render_fps = self.measure_render_fps()
+        if self.render_fps < CFG["render_min_fps"]:
+            self.render_slow += 1
+            log(f"rendu lent : {self.render_fps} images/s ({self.render_slow}/2)")
+            if self.render_slow >= 2:
+                self.pause(f"RENDER_SLOW {self.render_fps} images/s", "RENDER_SLOW", fps=self.render_fps)
+            else:
+                self.render_t = time.time() - CFG["render_check_every_s"] + 10   # recontrôle dans 10 s
+        else:
+            self.render_slow = 0
+
+    def container_cpu(self):
+        """CPU du conteneur en % d'un cœur (cgroup v2), moyenne depuis l'appel précédent."""
+        try:
+            with open("/sys/fs/cgroup/cpu.stat") as f:
+                usage = int(next(l for l in f if l.startswith("usage_usec")).split()[1])
+        except (OSError, StopIteration, ValueError):
+            return None
+        t = time.time()
+        prev, self._cpu_prev = self._cpu_prev, (t, usage)
+        if prev is None or t - prev[0] < 0.5:
+            return self._cpu_last
+        self._cpu_last = round(100 * (usage - prev[1]) / 1e6 / (t - prev[0]))
+        return self._cpu_last
+
+    def read_money(self, img):
+        m, conf = vision.money(img)
+        if m is not None and conf >= 0.9:
+            self.money = m
+        return self.money
+
     # ------------------------------------------------------------ statut
     def write_status(self):
-        cpu = None
+        self._status_t = time.time()
+        cpu = self.container_cpu()
+        load = None
         try:
             with open("/proc/loadavg") as f:
-                cpu = round(float(f.read().split()[0]) * 100)
+                load = float(f.read().split()[0])
         except OSError:
             pass
-        fps = round(len(self.frame_times) / 5, 1) if self.frame_times else None
+        capture_fps = round(len(self.frame_times) / 5, 1) if self.frame_times else None
         avg = None
         if self.cycles:
             d = sum(c[0] for c in self.cycles[-10:]) / len(self.cycles[-10:])
@@ -139,10 +198,35 @@ class Bot:
             avg = {"cycle_s": round(d), "units": round(u, 1), "units_per_h": round(3600 * u / d) if d else None}
         write_json_atomic(os.path.join(BRIDGE, "status.json"), {
             "ts": now_iso(), "state": self.state, "paused": self.paused, "problem": self.problem,
-            "bag_pct": self.bag_pct, "money": None, "location_guess": self.location,
+            "bag_pct": self.bag_pct, "money": self.money, "location_guess": self.location,
             "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
-            "cycle_avg_last10": avg, "fps": fps, "cpu_pct": cpu, "bot_version": self.version,
+            "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
+            "cpu_pct": cpu, "load_avg": load, "bot_version": self.version,
         })
+
+    def abort_reason(self):
+        """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,
+        si STOP est posé, ou si l'état dure trop longtemps."""
+        if os.path.exists(os.path.join(BRIDGE, "STOP")):
+            return "STOP"
+        t = time.time()
+        if t - self._last_abort_check < 2:
+            return None
+        self._last_abort_check = t
+        if self.state in ("GO_FIELD", "GO_SELL") and t - self.state_t0 > CFG["route_timeout_s"]:
+            return "délai du trajet dépassé"
+        img = self.grab()
+        if not self.in_game(img):
+            return "plus en jeu"
+        self.read_money(img)
+        pct, conf = vision.bag_fill(img)
+        if conf >= 0.9:
+            self.bag_pct = pct
+        self.read_commands()
+        if self.paused:
+            return "pause"
+        self.write_status()
+        return None
 
     def set_state(self, s):
         if s != self.state:
@@ -282,6 +366,7 @@ class Bot:
         """Asservissement visuel : amène le personnage à (repère + offset), en re-détectant le repère
         à chaque tour (pas de dérive). Renvoie True si arrivé, False si repère perdu ou pas assez proche."""
         for _ in range(rounds):
+            time.sleep(CFG["camera_settle_s"])      # la caméra suit le personnage avec retard
             pos, _ = vision.find(self.grab(), name, thr)
             if pos is None:
                 return False
@@ -310,6 +395,7 @@ class Bot:
     def go_field(self):
         """Priorité au repère le plus avancé sur le trajet : champ > pierres > tableau > plateforme."""
         L = CFG["landmarks"]
+        self.ensure_zoom()
         for _ in range(CFG["route_rounds"]):
             img = self.grab()
             if self.in_field(img):
@@ -327,31 +413,75 @@ class Bot:
             if "sell_platform" in seen:
                 self.legs([tuple(L["platform_exit"])])
                 continue
-            self.legs([tuple(L["explore_field"])])
+            self.go_home()
+        return False
+
+    def ensure_zoom(self):
+        """Dézoom maximal (échelle des templates). La téléportation et la connexion remettent le zoom à ~x1,5."""
+        inp.move_mouse(640, 360)
+        for _ in range(CFG["zoom_out_clicks"]):
+            inp._xdo("click", 5)
+            time.sleep(0.04)
+        time.sleep(0.6)
+
+    def go_home(self):
+        """Téléportation au point d'apparition (carte du monde -> THE HOMESTEAD), puis dézoom."""
+        log("perdu : retour au point d'apparition par la carte du monde")
+        x, y = CFG["world_map_icon"]
+        inp.click(x, y)
+        time.sleep(1.3)
+        x, y = CFG["world_map_homestead"]
+        inp.click(x, y)
+        time.sleep(3)
+        self.ensure_zoom()
+        self.homes += 1
+        event("TELEPORT_HOME", n=self.homes)
+
+    def explore(self, want=None):
+        """Perdu (aucun repère) : spirale carrée croissante, arrêt dès qu'un repère (ou le champ) est visible.
+        Reprend où la spirale s'était arrêtée au tour suivant."""
+        legs = CFG["explore_spiral"]
+        for _ in range(3):
+            dx, dy = legs[self.spiral_i % len(legs)]
+            self.spiral_i += 1
+            nav.goto(dx, dy, tol=20, max_steps=10, log=lambda m: None)
+            time.sleep(CFG["camera_settle_s"])
+            img = self.grab()
+            if self.see(img) or self.in_field(img) or vision.sell_prompt(img)[0] is not None:
+                log(f"repère retrouvé après exploration ({self.spiral_i} segments)")
+                self.spiral_i = 0
+                return True
+        return False
+
+    def seek_prompt(self):
+        """Petits pas autour de la position courante jusqu'à voir le bouton SELL ORE."""
+        for dx, dy in CFG["sell_seek"]:
+            nav.goto(dx, dy, tol=6, max_steps=3, log=lambda m: None)
+            time.sleep(CFG["camera_settle_s"])
+            if vision.sell_prompt(self.grab())[0] is not None:
+                return True
         return False
 
     def go_sell(self):
         """Priorité : bouton de vente > plateforme > tableau > pierres > champ."""
         L = CFG["landmarks"]
+        self.ensure_zoom()
         for _ in range(CFG["route_rounds"]):
             img = self.grab()
             if vision.sell_prompt(img)[0] is not None:
                 return True
             seen = self.see(img)
             if "sell_platform" in seen:
-                if self.servo("sell_platform", L["on_platform"], L["platform_thr"], tol=10):
-                    time.sleep(0.5)
-                    if vision.sell_prompt(self.grab())[0] is None:
-                        # Sur le bord de la plateforme : un petit pas vers son centre.
-                        pos = self.see(self.grab()).get("sell_platform")
-                        if pos:
-                            nav.goto((pos[0] - vision.CHAR[0]) * 0.5, (pos[1] - vision.CHAR[1]) * 0.5,
-                                     tol=6, max_steps=4, log=lambda m: None)
+                if self.servo("sell_platform", L["on_platform"], L["platform_thr"], tol=12):
+                    if self.seek_prompt():
+                        return True
                 continue
             if "board" in seen:
                 # Le personnage masque souvent le template de la plateforme quand il est dessus :
-                # on vise le centre de la plateforme calculé depuis le tableau, avec une tolérance fine.
-                self.servo("board", L["board_to_platform"], L["board_thr"], tol=8)
+                # on vise la zone de vente calculée depuis le tableau, puis recherche locale du bouton.
+                if self.servo("board", L["board_to_platform"], L["board_thr"], tol=12):
+                    if self.seek_prompt():
+                        return True
                 continue
             if "stones" in seen and not self.in_field(img):
                 self.servo("stones", L["stones_to_mid"], L["stones_thr"])
@@ -360,7 +490,7 @@ class Bot:
             if self.in_field(img):
                 self.legs([tuple(L["field_to_stones"])])
                 continue
-            self.legs([tuple(L["explore_sell"])])
+            self.go_home()
         return False
 
     # ------------------------------------------------------------ minage et vente
@@ -375,6 +505,7 @@ class Bot:
             pct, conf = vision.bag_fill(img)
             if conf >= 0.9:
                 self.bag_pct = pct
+            self.read_money(img)
             if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
                 return True
             targets = vision.crystal_targets(img)
@@ -401,6 +532,7 @@ class Bot:
 
     def sell(self):
         units = round((self.bag_pct or 0) * CFG["bag_size"] / 100)
+        money_before = self.read_money(self.grab())
         inp.press("e")
         t0 = time.time()
         while time.time() - t0 < 15:
@@ -409,8 +541,11 @@ class Bot:
             if conf >= 0.9 and pct == 0:
                 self.bag_pct = 0
                 self.units_sold += units
-                self.last_sale = {"ts": now_iso(), "units": units, "amount": None}
-                event("SOLD", units=units)
+                time.sleep(0.6)
+                before, after = money_before, self.read_money(self.grab())
+                amount = (after - before) if (before is not None and after is not None) else None
+                self.last_sale = {"ts": now_iso(), "units": units, "amount": amount}
+                event("SOLD", units=units, amount=amount, money=after)
                 return True
             time.sleep(0.5)
         return False
@@ -456,6 +591,10 @@ class Bot:
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct
+        self.read_money(img)
+        self.check_render()
+        if self.paused:
+            return
 
         if self.state in ("IDLE", "LOGIN_REQUIRED", "UNKNOWN_SCREEN", "STUCK"):
             self.cycle_t0 = self.cycle_t0 or time.time()
@@ -512,6 +651,13 @@ def main():
             bot.tick()
         except SystemExit:
             raise
+        except nav.Aborted as e:
+            inp.release_all()
+            log(f"trajet interrompu : {e}")
+            if str(e) == "délai du trajet dépassé":
+                bot.fail(f"{bot.state} trop long")
+            if not bot.paused:
+                bot.set_state("IDLE")
         except Exception as e:
             inp.release_all()
             log("erreur : " + "".join(traceback.format_exception_only(type(e), e)).strip())

@@ -4,6 +4,7 @@ sous le seuil, le résultat est « inconnu » (None), jamais « vrai ».
 Coordonnées pour 1280x720. Templates : game/bot/templates/ (non publiés, voir README).
 """
 import os
+import time
 
 import cv2
 import numpy as np
@@ -129,3 +130,69 @@ def purple_ratio(img, region=(550, 285, 730, 385)):
 def frame_signature(img):
     """Petite signature pour détecter un écran figé."""
     return cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA)
+
+
+# ---------------------------------------------------------------- argent (HUD)
+MONEY_BOX = (38, 52, 160, 66)       # x1, y1, x2, y2 : chiffres jaune pâle, chasse fixe 12 px
+GLYPH_SIZE = (10, 14)               # largeur, hauteur normalisées
+UNKNOWN_GLYPHS = "/data/screenshots/glyphs"
+_digits = None
+
+
+def _money_glyphs(img):
+    x1, y1, x2, y2 = MONEY_BOX
+    hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    m = ((hsv[:, :, 2] > 140) & (hsv[:, :, 1] > 40) & (hsv[:, :, 0] >= 15) & (hsv[:, :, 0] <= 40)).astype(np.uint8)
+    cols = np.where(m.sum(0) >= 2)[0]
+    groups = []
+    for c in cols:
+        if groups and c - groups[-1][-1] <= 2:
+            groups[-1].append(c)
+        else:
+            groups.append([c])
+    out = []
+    for g in groups:
+        w = g[-1] - g[0] + 1
+        if w < 3 or w > 14:
+            return None                 # pas des chiffres (panneau ouvert, autre écran)
+        glyph = m[:, g[0]:g[-1] + 1]
+        out.append((w, cv2.resize(glyph * 255, GLYPH_SIZE, interpolation=cv2.INTER_NEAREST) > 127, glyph * 255))
+    return out
+
+
+def _load_digits():
+    global _digits
+    if _digits is None:
+        _digits = {}
+        for d in "0123456789":
+            p = os.path.join(TPL_DIR, f"digit_{d}.png")
+            if os.path.exists(p):
+                g = cv2.imread(p, cv2.IMREAD_GRAYSCALE)
+                _digits[d] = (int(g.shape[1]), cv2.resize(g, GLYPH_SIZE, interpolation=cv2.INTER_NEAREST) > 127)
+    return _digits
+
+
+def money(img, save_unknown=True):
+    """(argent, confiance). None si illisible ou chiffre encore inconnu (glyphe sauvegardé pour l'apprendre)."""
+    glyphs = _money_glyphs(img)
+    if not glyphs or len(glyphs) > 9:
+        return None, 0.0
+    digits = _load_digits()
+    s, confs = "", []
+    for w, g, raw in glyphs:
+        best, score = None, 0.0
+        for d, (tw, tg) in digits.items():
+            sc = float((g == tg).mean()) - (0.3 if abs(w - tw) > 2 else 0.0)
+            if sc > score:
+                best, score = d, sc
+        if best is None or score < 0.88:
+            if save_unknown:
+                try:
+                    os.makedirs(UNKNOWN_GLYPHS, exist_ok=True)
+                    cv2.imwrite(os.path.join(UNKNOWN_GLYPHS, f"w{w}_{int(time.time())}.png"), raw)
+                except OSError:
+                    pass
+            return None, score
+        s += best
+        confs.append(score)
+    return int(s), min(confs)

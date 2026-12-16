@@ -7,6 +7,11 @@ frame_every_s: 2          # écriture de bridge/frame.jpg
 jpeg_quality: 70
 frozen_frames: 40         # captures identiques d'affilée => écran figé
 max_recoveries: 3
+render_min_fps: 10        # sous ce rendu (2 mesures d'affilée) : RENDER_SLOW + pause
+render_check_every_s: 120
+camera_settle_s: 0.35
+# Recherche locale du bouton SELL ORE (pas relatifs successifs, px écran).
+sell_seek: [[0, -25], [0, -25], [-30, 0], [60, 0], [0, 25], [-60, 0], [0, 25], [60, 0], [-30, -50]]
 max_sell_retries: 6       # plateforme occupée par d'autres joueurs : réessais espacés
 sell_retry_wait_s: 20
 
@@ -17,6 +22,14 @@ mine_timeout_s: 120
 mine_shift: [[60, -20], [-60, 20], [40, 30], [-40, -30]]
 
 route_rounds: 14
+zoom_out_clicks: 25       # molette vers le bas : dézoom maximal = échelle des templates
+world_map_icon: [1262, 164]
+world_map_homestead: [640, 630]   # tuile THE HOMESTEAD : téléporte au point d'apparition (feu de camp)
+# Exploration quand aucun repère n'est visible : spirale carrée croissante (px écran).
+explore_spiral: [[0, -150], [250, 0], [0, 150], [0, 150], [-250, 0], [-250, 0], [0, -150], [0, -150], [0, -150],
+                 [250, 0], [250, 0], [250, 0], [0, 150], [0, 150], [0, 150], [0, 150], [-250, 0], [-250, 0],
+                 [-250, 0], [-250, 0]]
+route_timeout_s: 240      # au-delà, le trajet compte comme un échec et repart de IDLE
 
 # Repères (templates) et positions du personnage par rapport à eux, au zoom par défaut (mesuré le 2026-12-16).
 # Un offset = position voulue du personnage - centre du repère, en pixels écran.
@@ -28,11 +41,9 @@ landmarks:
   stones_to_field: [170, 10]    # du bout ouest vers l'intérieur du champ
   stones_to_mid: [-210, 195]    # point M : tableau et gué visibles tous les deux
   board_to_mid: [194, -136]     # le même point M, vu depuis le tableau
-  board_to_platform: [-44, 231] # centre de la plateforme (tableau -36,+235) - 8,-4
-  on_platform: [-22, -8]
+  board_to_platform: [-68, 200] # zone de vente (bord nord-ouest de la plateforme) ; bouton vu à -82,+215 et -55,+185
+  on_platform: [-40, -26]       # zone de vente par rapport au centre du template plateforme
   platform_exit: [0, -120]      # quitter la plateforme vers le nord (le tableau devient visible)
   field_to_stones: [-200, 0]
   mid_nudge_sell: [-60, 60]     # depuis M, un peu vers le tableau
   mid_nudge_field: [120, -120]  # depuis M, un peu vers le gué
-  explore_field: [0, -120]
-  explore_sell: [0, 120]
