@@ -19,7 +19,7 @@ max_sell_retries: 6       # plateforme occupée par d'autres joueurs : réessais
 sell_retry_wait_s: 20
 
 bag_size: 20
-in_field_purple: 0.25     # part de violet autour du personnage pour « dans le champ »
+in_field_purple: 0.10     # part de violet à ±90x50 px du personnage (champ >= 0,45, bord 0,13, gué 0,00)
 mine_hold_s: 2.2          # clic gauche maintenu par cible
 mine_timeout_s: 120
 mine_shift: [[60, -20], [-60, 20], [40, 30], [-40, -30]]
@@ -38,7 +38,7 @@ route_timeout_s: 240      # au-delà, le trajet compte comme un échec et repart
 # Repères (templates) et positions du personnage par rapport à eux, au zoom par défaut (mesuré le 2026-12-16).
 # Un offset = position voulue du personnage - centre du repère, en pixels écran.
 landmarks:
-  stones_thr: 0.75
+  stones_thr: 0.68
   board_thr: 0.8
   platform_thr: 0.8
   stones_west: [-60, -5]        # bout ouest du gué

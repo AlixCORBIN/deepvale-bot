@@ -49,7 +49,7 @@ def test_bag_full_banner(name, expected):
 
 @pytest.mark.parametrize("name,expected", _cases("stones"))
 def test_stones(name, expected):
-    assert (vision.find(_img(name), "stones")[0] is not None) == expected
+    assert (vision.find(_img(name), "stones", 0.68)[0] is not None) == expected
 
 
 @pytest.mark.parametrize("name,expected", _cases("sell_platform"))
@@ -59,4 +59,4 @@ def test_sell_platform(name, expected):
 
 @pytest.mark.parametrize("name,expected", _cases("in_field"))
 def test_in_field(name, expected):
-    assert (vision.purple_ratio(_img(name)) > 0.25) == expected
+    assert (vision.purple_ratio(_img(name)) > 0.10) == expected
