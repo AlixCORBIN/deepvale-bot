@@ -124,6 +124,7 @@ class Bot:
         self._money_seen = []
         self.spiral_i = 0
         self.homes = 0
+        self.lost_snaps = 0
         self.render_fps, self.render_t, self.render_slow = None, 0, 0
         nav.ABORT = self.abort_reason
 
@@ -387,13 +388,16 @@ class Bot:
     def servo(self, name, offset, thr, tol=18, rounds=8):
         """Asservissement visuel : amène le personnage à (repère + offset), en re-détectant le repère
         à chaque tour (pas de dérive). Renvoie True si arrivé, False si repère perdu ou pas assez proche."""
+        last = None
         for _ in range(rounds):
             time.sleep(CFG["camera_settle_s"])      # la caméra suit le personnage avec retard
             pos, _ = vision.find(self.grab(), name, thr)
             if pos is None:
-                return False
+                # Repère perdu tout près du but : c'est le personnage qui le masque (pierres de gué, plateforme).
+                return last is not None and max(abs(last[0]), abs(last[1])) < CFG["servo_occlusion_px"]
             dx = pos[0] + offset[0] - vision.CHAR[0]
             dy = pos[1] + offset[1] - vision.CHAR[1]
+            last = (dx, dy)
             if abs(dx) <= tol and abs(dy) <= tol:
                 return True
             # Pas courts : on re-mesure le repère souvent.
@@ -415,7 +419,7 @@ class Bot:
         return out
 
     def go_field(self):
-        """Priorité au repère le plus avancé sur le trajet : champ > pierres > tableau > plateforme."""
+        """Champ > pierres de gué > tableau (point M) > sinon téléportation au point d'apparition."""
         L = CFG["landmarks"]
         self.ensure_zoom()
         for _ in range(CFG["route_rounds"]):
@@ -427,15 +431,14 @@ class Bot:
                 if self.servo("stones", L["stones_west"], L["stones_thr"]):
                     self.legs([tuple(L["stones_to_field"])])
                 continue
-            if "board" in seen:
+            if "board" in seen and "sell_platform" not in seen:
                 self.servo("board", L["board_to_mid"], L["board_thr"])
                 if "stones" not in self.see(self.grab()):
                     self.legs([tuple(L["mid_nudge_field"])])
                 continue
-            if "sell_platform" in seen:
-                self.legs([tuple(L["platform_exit"])])
-                continue
-            self.go_home()
+            # Depuis la plateforme (trajet à pied peu fiable, mesuré) ou ailleurs : départ standard
+            # depuis le point d'apparition, d'où le champ est à ~21 s.
+            self.go_home("champ" if "sell_platform" in seen else "perdu")
         return False
 
     def ensure_zoom(self):
@@ -446,9 +449,18 @@ class Bot:
             time.sleep(0.04)
         time.sleep(0.6)
 
-    def go_home(self):
+    def go_home(self, why="perdu"):
         """Téléportation au point d'apparition (carte du monde -> THE HOMESTEAD), puis dézoom."""
-        log("perdu : retour au point d'apparition par la carte du monde")
+        log(f"téléportation au point d'apparition ({why})")
+        if why == "perdu" and self.lost_snaps < 30:
+            # Capture pour comprendre a posteriori pourquoi aucun repère n'était reconnu.
+            self.lost_snaps += 1
+            try:
+                os.makedirs("/data/screenshots/lost", exist_ok=True)
+                cv2.imwrite(f"/data/screenshots/lost/{time.strftime('%H%M%S')}_{self.state}.jpg", self.grab(),
+                            [cv2.IMWRITE_JPEG_QUALITY, 80])
+            except OSError:
+                pass
         x, y = CFG["world_map_icon"]
         inp.click(x, y)
         time.sleep(1.3)
@@ -457,7 +469,7 @@ class Bot:
         time.sleep(3)
         self.ensure_zoom()
         self.homes += 1
-        event("TELEPORT_HOME", n=self.homes)
+        event("TELEPORT_HOME", n=self.homes, why=why)
 
     def explore(self, want=None):
         """Perdu (aucun repère) : spirale carrée croissante, arrêt dès qu'un repère (ou le champ) est visible.
@@ -485,7 +497,8 @@ class Bot:
         return False
 
     def go_sell(self):
-        """Priorité : bouton de vente > plateforme > tableau > pierres > champ."""
+        """Trajet normal : téléportation au point d'apparition (carte du monde), puis tableau -> zone de vente.
+        Sans téléportation seulement si le tableau ou la plateforme sont déjà visibles."""
         L = CFG["landmarks"]
         self.ensure_zoom()
         for _ in range(CFG["route_rounds"]):
@@ -493,26 +506,20 @@ class Bot:
             if vision.sell_prompt(img)[0] is not None:
                 return True
             seen = self.see(img)
-            if "sell_platform" in seen:
-                if self.servo("sell_platform", L["on_platform"], L["platform_thr"], tol=12):
-                    if self.seek_prompt():
-                        return True
-                continue
             if "board" in seen:
-                # Le personnage masque souvent le template de la plateforme quand il est dessus :
-                # on vise la zone de vente calculée depuis le tableau, puis recherche locale du bouton.
-                if self.servo("board", L["board_to_platform"], L["board_thr"], tol=12):
-                    if self.seek_prompt():
+                # Zone de vente cartographiée le 2026-12-16 : tableau + (-67..-39, +190..+228).
+                if self.servo("board", L["board_to_platform"], L["board_thr"], tol=10):
+                    time.sleep(CFG["camera_settle_s"])
+                    if vision.sell_prompt(self.grab())[0] is not None or self.seek_prompt():
                         return True
                 continue
-            if "stones" in seen and not self.in_field(img):
-                self.servo("stones", L["stones_to_mid"], L["stones_thr"])
-                self.legs([tuple(L["mid_nudge_sell"])])
+            if "sell_platform" in seen:
+                if self.servo("sell_platform", L["on_platform"], L["platform_thr"], tol=10):
+                    time.sleep(CFG["camera_settle_s"])
+                    if vision.sell_prompt(self.grab())[0] is not None or self.seek_prompt():
+                        return True
                 continue
-            if self.in_field(img):
-                self.legs([tuple(L["field_to_stones"])])
-                continue
-            self.go_home()
+            self.go_home("vente")
         return False
 
     # ------------------------------------------------------------ minage et vente

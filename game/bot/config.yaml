@@ -11,8 +11,9 @@ max_recoveries: 3
 render_min_fps: 10        # sous ce rendu (2 mesures d'affilée) : RENDER_SLOW + pause
 render_check_every_s: 120
 camera_settle_s: 0.35
+servo_occlusion_px: 45     # repère perdu à moins de 45 px du but = masqué par le personnage, but atteint
 # Recherche locale du bouton SELL ORE (pas relatifs successifs, px écran).
-sell_seek: [[0, -25], [0, -25], [-30, 0], [60, 0], [0, 25], [-60, 0], [0, 25], [60, 0], [-30, -50]]
+sell_seek: [[0, -12], [-12, 0], [24, 0], [0, 24], [-24, 0], [0, -24]]
 max_sell_retries: 6       # plateforme occupée par d'autres joueurs : réessais espacés
 sell_retry_wait_s: 20
 
@@ -42,8 +43,8 @@ landmarks:
   stones_to_field: [170, 10]    # du bout ouest vers l'intérieur du champ
   stones_to_mid: [-210, 195]    # point M : tableau et gué visibles tous les deux
   board_to_mid: [194, -136]     # le même point M, vu depuis le tableau
-  board_to_platform: [-68, 200] # zone de vente (bord nord-ouest de la plateforme) ; bouton vu à -82,+215 et -55,+185
-  on_platform: [-40, -26]       # zone de vente par rapport au centre du template plateforme
+  board_to_platform: [-50, 208] # centre de la zone de vente (cartographiée : x -67..-39, y +190..+228)
+  on_platform: [-14, -27]       # même point, vu depuis le centre du template plateforme (tableau -36,+235)
   platform_exit: [0, -120]      # quitter la plateforme vers le nord (le tableau devient visible)
   field_to_stones: [-200, 0]
   mid_nudge_sell: [-60, 60]     # depuis M, un peu vers le tableau

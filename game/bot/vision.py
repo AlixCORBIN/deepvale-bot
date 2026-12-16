@@ -137,6 +137,7 @@ MONEY_BOX = (38, 52, 160, 66)       # x1, y1, x2, y2 : chiffres jaune pâle, cha
 GLYPH_SIZE = (10, 14)               # largeur, hauteur normalisées
 UNKNOWN_GLYPHS = "/data/screenshots/glyphs"
 _digits = None
+_last_unknown = [0.0]
 
 
 def _money_glyphs(img):
@@ -186,7 +187,8 @@ def money(img, save_unknown=True):
             if sc > score:
                 best, score = d, sc
         if best is None or score < 0.88:
-            if save_unknown:
+            if save_unknown and time.time() - _last_unknown[0] > 60:
+                _last_unknown[0] = time.time()
                 try:
                     os.makedirs(UNKNOWN_GLYPHS, exist_ok=True)
                     cv2.imwrite(os.path.join(UNKNOWN_GLYPHS, f"w{w}_{int(time.time())}.png"), raw)
