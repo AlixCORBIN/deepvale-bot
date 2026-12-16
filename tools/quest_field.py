@@ -117,10 +117,10 @@ def route_prism():
             break
         nav.goto(200, -50, log=q)
     snap('approche')
-    b.servo('bridge_e', (-200, -10), 0.85, tol=30)              # sur le chemin de terre, à l'ouest du pont
-    ok = (b.servo('bridge_e', (-50, 10), 0.85, tol=20)          # entrée ouest du pont
-          and b.servo('bridge_e', (110, 10), 0.85, tol=20)       # sur le pont, côté est
-          and b.servo('bridge_e', (390, -10), 0.85, tol=25))     # chemin au nord-est du pont
+    b.servo('bridge_e', (-200, -10), 0.75, tol=30)              # sur le chemin de terre, à l'ouest du pont
+    ok = (b.servo('bridge_e', (-50, 10), 0.75, tol=20)          # entrée ouest du pont
+          and b.servo('bridge_e', (110, 10), 0.75, tol=20)       # sur le pont, côté est
+          and b.servo('bridge_e', (390, -10), 0.75, tol=25))     # chemin au nord-est du pont
     snap('pont')
     if not ok:
         print('pont non atteint', flush=True)
