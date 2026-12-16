@@ -275,7 +275,8 @@ class Bot:
             img = self.grab()
         if not self.in_game(img):
             return
-        r = guard("opchat_poll")
+        with inp.input_lock(exclusive=True):     # aucune autre touche pendant la saisie (outils compris)
+            r = guard("opchat_poll")
         if r.get("sent"):
             event("CHAT_SENT", **r["sent"])
             log("chat de l'opérateur envoyé (" + r["sent"]["id"] + ")")
@@ -392,7 +393,6 @@ class Bot:
                 self.set_state("IDLE")
             elif op == "reload" and not a:
                 log("reload : redémarrage du processus du bot")
-                inp.release_all()
                 sys.exit(0)
             elif op == "state" and len(a) == 1 and a[0] in ("IDLE", "GO_FIELD", "MINE", "GO_SELL", "SELL"):
                 self.unpause()
@@ -745,7 +745,6 @@ class Bot:
             # Récupération automatique : téléportation au point d'apparition, puis reprise du cycle.
             event("STUCK", where=what, state=self.state, recovered=True,
                   recoveries_last_hour=len(self.stuck_times))
-            inp.release_all()
             self.fails = 0
             try:
                 self.go_home("STUCK")
@@ -853,14 +852,12 @@ def main():
         except SystemExit:
             raise
         except nav.Aborted as e:
-            inp.release_all()
             log(f"trajet interrompu : {e}")
             if str(e) == "délai du trajet dépassé":
                 bot.fail(f"{bot.state} trop long")
             if not bot.paused:
                 bot.set_state("IDLE")
         except Exception as e:
-            inp.release_all()
             log("erreur : " + "".join(traceback.format_exception_only(type(e), e)).strip())
             bot.fail(f"exception {type(e).__name__}")
             time.sleep(2)
