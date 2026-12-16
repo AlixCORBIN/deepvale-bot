@@ -470,6 +470,9 @@ class Bot:
         try:
             if op == "pause" and not a:
                 self.pause("commande pause")
+            elif op == "pause" and a == ["brain_test"]:
+                # Pause de test du superviseur (phase 6) : réveille le brain, qui doit la lever avec « resume ».
+                self.pause("test du superviseur", "PAUSED", reason="brain_test")
             elif op == "resume" and not a:
                 self.unpause()
                 self.fails = 0
