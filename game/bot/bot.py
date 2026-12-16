@@ -102,6 +102,7 @@ class Bot:
         self.sct = mss.MSS()
         self.state = "IDLE"
         self.paused = False
+        self.slashes = 0
         self.problem = None
         self.cycle_count = 0
         self.cycle_t0 = None
@@ -559,9 +560,29 @@ class Bot:
         return False
 
     # ------------------------------------------------------------ minage et vente
+    def try_slash(self):
+        """Compétence SLASH (touche 1, apprise de Flint) : un coup sur 5 cases. Mesuré : un sac de 20 en ~2 s.
+        Renvoie True si le sac a progressé."""
+        if not CFG.get("slash_key"):
+            return False
+        before = vision.bag_fill(self.grab())[0]
+        inp.press(CFG["slash_key"])
+        self.slashes += 1
+        t0 = time.time()
+        while time.time() - t0 < CFG.get("slash_wait_s", 2.6):
+            time.sleep(0.4)
+            pct, conf = vision.bag_fill(self.grab())
+            if conf >= 0.9 and pct >= 100:
+                break
+        after, conf = vision.bag_fill(self.grab())
+        if conf >= 0.9:
+            self.bag_pct = after
+        return conf >= 0.9 and after > before
+
     def mine(self):
         t_end = time.time() + CFG["mine_timeout_s"]
         no_target = 0
+        slash_fail = 0
         while time.time() < t_end:
             self.read_commands()
             if self.paused or self.state != "MINE" or stop_requested():
@@ -573,6 +594,12 @@ class Bot:
             self.read_money(img)
             if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
                 return True
+            if slash_fail < 2:
+                if self.try_slash():
+                    slash_fail = 0
+                else:
+                    slash_fail += 1          # recharge ou hors champ : on passe au minage au clic
+                continue
             targets = vision.crystal_targets(img, self.mine_color)
             if not targets:
                 no_target += 1

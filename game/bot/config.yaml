@@ -51,3 +51,7 @@ landmarks:
   field_to_stones: [-200, 0]
   mid_nudge_sell: [-60, 60]     # depuis M, un peu vers le tableau
   mid_nudge_field: [120, -120]  # depuis M, un peu vers le gué
+
+# Compétence SLASH (touche 1), apprise de Flint (THREE COLORS) : un sac en ~2 s.
+slash_key: "1"
+slash_wait_s: 2.6
