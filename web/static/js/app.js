@@ -2,6 +2,7 @@
    les drapeaux et les signaux de changement (capture, documents, runs du superviseur). */
 import { h, clear, hhmmss, ago, dur, num, markdown } from "./dom.js";
 import { lineChart } from "./chart.js";
+import { ic } from "./icons.js";
 
 export const state = {
   status: null, phase: null, events: [], log: [], flags: null, brain: null, thread: [],
@@ -317,6 +318,13 @@ renderStatus();
 renderBrainFacts();
 connect();
 window.addEventListener("resize", () => renderMoney());
+
+/* noVNC : seulement derrière le proxy (même nom, chemin /vnc/), pas sur le port direct. */
+if (location.protocol === "https:") {
+  const a = $("vnclink");
+  a.prepend(ic("external"));
+  a.hidden = false;
+}
 
 /* Étapes suivantes (commandes, messages) : modules facultatifs. */
 import("./controls.js").then(m => m.init({ state, on, showTab, $ })).catch(() => { /* lecture seule */ });
