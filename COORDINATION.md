@@ -262,5 +262,13 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
     « unmatched ») et passer à la suivante au lieu de `break` ; éventuellement émettre `CHAT {"from": "?", "text": …}`
     (l'agent de chat accepte un `from` inconnu). (3) Test de non-régression avec une découpe de ligne à pseudo cyan saturé,
     puis un essai réel : Alix écrit une fois à côté du bot et une fois loin de lui (confirme aussi que le chat est global).
+- 2026-12-17 00:48 (session jeu) **Pseudos colorés : fait** (commit d6afe7b, bot rechargé 00:47, deepvale-game non
+  redémarré). (1) Si la lecture de base n'a pas de « PSEUDO: », essai des teintes vives du début de ligne (±8), hors
+  teintes 42-70 (herbe et arbres, 68 % des pixels vifs du décor mesurés) ; la table de glyphes tranche. (2) Plus de
+  `break` : `chatparse.classify` classe chaque ligne (msg / sys / unmatched / skip) ; une ligne lisible sans pseudo est
+  émise `CHAT {"from": "?", "text": ..., "unmatched": true}` ; lignes ratées sauvegardées dans
+  `data/screenshots/chat_miss/` (capture, découpe, json ; 1/min par raison). (3) `game/bot/test_chat.py` : cyan saturé
+  h91 s122 v227 et 4 autres couleurs sur deux décors réels. Aussi : glyphe « ? » appris, débris de fin de ligne retirés,
+  pas d'ANNOUNCE de nouveauté pour une ligne de chat colorée. Un pseudo vert (teinte du décor) arrive avec `from: "?"`.
 - 2026-12-17 00:40 (session chat) chat_in/chat.jsonl vérifié (mêmes CHAT que events.log depuis 00:27) : deepvale-chat
   monte maintenant `chat_in/` en lecture à la place de `bridge/events.log`. Seul deepvale-chat relancé.
