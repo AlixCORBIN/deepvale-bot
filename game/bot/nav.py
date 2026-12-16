@@ -14,7 +14,10 @@ import input as inp
 
 ROI = (200, 80, 1080, 620)   # x1, y1, x2, y2 : zone hors HUD
 STEP_MS = 260
-BLOCKED_PX = 6               # en dessous : pas bloqué
+MIN_MS, MAX_MS = 180, 900
+DETOUR_MS = 380
+SPEED = {"h": 200.0, "v": 105.0}   # px/s mesurés (déplacement horizontal / vertical à l'écran)
+BLOCKED_PX = 6                     # en dessous : pas bloqué
 KEYS = {"up": "w", "down": "s", "left": "a", "right": "d"}
 
 _win = None
@@ -35,19 +38,36 @@ def _shift(a, b):
 
 
 def step(direction, ms=STEP_MS, sct=None):
-    """Un pas ; renvoie le déplacement du personnage (dx, dy) en pixels écran (= - décalage du décor)."""
+    """Un pas (direction simple ou « up+left »...) ; renvoie le déplacement du personnage (dx, dy)
+    en pixels écran (= - décalage du décor)."""
     own = sct is None
     sct = sct or mss.MSS()
     try:
         a = _gray(sct)
-        inp.hold(KEYS[direction], ms)
-        time.sleep(0.12)
+        keys = [KEYS[d] for d in direction.split("+")]
+        if len(keys) == 1:
+            inp.hold(keys[0], ms)
+        else:
+            inp.hold_many(keys, ms)
+        time.sleep(0.1)
         b = _gray(sct)
         sx, sy, _ = _shift(a, b)
         return -sx, -sy
     finally:
         if own:
             sct.close()
+
+
+def _ms_for(direction, rx, ry):
+    """Durée d'appui pour parcourir (au plus) l'écart restant, avec une marge de 85 %."""
+    t = []
+    for d in direction.split("+"):
+        if d in ("left", "right"):
+            t.append(abs(rx) / SPEED["h"])
+        else:
+            t.append(abs(ry) / SPEED["v"])
+    ms = 1000 * 0.85 * min(t)
+    return int(max(MIN_MS, min(MAX_MS, ms)))
 
 
 def goto(dx, dy, tol=14, max_steps=60, log=print):
@@ -85,14 +105,26 @@ def goto(dx, dy, tol=14, max_steps=60, log=print):
                     n_detours += 1
                     blocked.clear()
                     log(f"contournement {d} (reste {rx:+.0f},{ry:+.0f})")
-            mx, my = step(d, sct=sct)
+            # Diagonale si les deux axes restent importants et ne sont pas bloqués.
+            if not detour and d in wanted and len(wanted) == 2 and min(abs(rx), abs(ry)) > 40 \
+                    and all(blocked.get(o, 0) == 0 for o in wanted):
+                d = "+".join(wanted)
+            ms = DETOUR_MS if (detour or d not in wanted and "+" not in d) else _ms_for(d, rx, ry)
+            mx, my = step(d, ms=ms, sct=sct)
             rx -= mx
             ry -= my
             if abs(mx) + abs(my) < BLOCKED_PX:
-                blocked[d] = blocked.get(d, 0) + 1
+                if "+" in d:
+                    # Diagonale bloquée : on réessaie chaque axe seul au tour suivant.
+                    for part in d.split("+"):
+                        blocked[part] = max(blocked.get(part, 0), 1)
+                else:
+                    blocked[d] = blocked.get(d, 0) + 1
                 if detour and detour[0] == d:
                     detour = None
             else:
+                for part in d.split("+"):
+                    blocked.pop(part, None)
                 blocked.pop(d, None)
                 if d == prefer:
                     prefer = None if abs(ry if d in ("up", "down") else rx) <= tol else prefer

@@ -1,0 +1,517 @@
+"""Bot Deepvale : boucle principale (machine à états). Boîte noire : écran (mss) -> OpenCV -> xdotool.
+
+États : IDLE -> GO_FIELD -> MINE -> (sac plein) -> GO_SELL -> SELL -> GO_FIELD ...
+        + PAUSED, STUCK, LOGIN_REQUIRED, UNKNOWN_SCREEN.
+Pont avec le superviseur : /bridge/{frame.jpg, status.json, log.txt, cmd.txt, events.log, STOP}.
+"""
+import hashlib
+import json
+import os
+import socket
+import sys
+import time
+import traceback
+
+import cv2
+import mss
+import numpy as np
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, "/opt/guard")
+import input as inp  # noqa: E402
+import nav  # noqa: E402
+import vision  # noqa: E402
+
+BRIDGE = os.environ.get("BRIDGE_DIR", "/bridge")
+CFG = yaml.safe_load(open(os.path.join(HERE, "config.yaml"), encoding="utf-8"))
+
+
+# ---------------------------------------------------------------- journal, événements, statut
+def _rotate(path, max_bytes=5_000_000, keep=5):
+    try:
+        if os.path.getsize(path) < max_bytes:
+            return
+    except OSError:
+        return
+    for i in range(keep - 1, 0, -1):
+        if os.path.exists(f"{path}.{i}"):
+            os.replace(f"{path}.{i}", f"{path}.{i + 1}")
+    os.replace(path, f"{path}.1")
+
+
+def now_iso():
+    return time.strftime("%Y-%m-%dT%H:%M:%S%z")
+
+
+def log(msg):
+    p = os.path.join(BRIDGE, "log.txt")
+    _rotate(p)
+    line = f"{time.strftime('%F %T')} {msg}"
+    print(line, flush=True)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+
+
+def event(kind, **data):
+    p = os.path.join(BRIDGE, "events.log")
+    _rotate(p)
+    with open(p, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"ts": now_iso(), "type": kind, "data": data}, ensure_ascii=False) + "\n")
+    log(f"EVENT {kind} {data if data else ''}")
+
+
+def write_json_atomic(path, obj):
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(obj, f, ensure_ascii=False, indent=1)
+    os.replace(tmp, path)
+
+
+def bot_version():
+    h = hashlib.sha1()
+    for n in sorted(os.listdir(HERE)):
+        if n.endswith((".py", ".yaml")):
+            h.update(open(os.path.join(HERE, n), "rb").read())
+    return "src-" + h.hexdigest()[:8]
+
+
+# ---------------------------------------------------------------- garde (socket de guardd)
+def guard(op, **kw):
+    try:
+        s = socket.socket(socket.AF_UNIX)
+        s.settimeout(180)
+        s.connect("/tmp/guard/guard.sock")
+        s.sendall((json.dumps({"op": op, **kw}) + "\n").encode())
+        return json.loads(s.makefile().readline())
+    except OSError as e:
+        return {"ok": False, "reason": f"guard_unreachable:{type(e).__name__}"}
+
+
+# ---------------------------------------------------------------- le bot
+class Bot:
+    def __init__(self):
+        self.sct = mss.MSS()
+        self.state = "IDLE"
+        self.paused = False
+        self.problem = None
+        self.cycle_count = 0
+        self.cycle_t0 = None
+        self.last_sale = None
+        self.units_sold = 0
+        self.bag_pct = None
+        self.location = None
+        self.fails = 0
+        self.state_t0 = time.time()
+        self.last_frame_write = 0
+        self.frame_times = []
+        self.sigs = []
+        self.version = bot_version()
+        self.cycles = []               # (durée s, unités) des derniers cycles
+        self.zoomed = False            # dézoom maximal à faire à chaque entrée en jeu
+
+    # ------------------------------------------------------------ capture
+    def grab(self):
+        img = np.array(self.sct.grab(self.sct.monitors[1]))[:, :, :3].copy()
+        t = time.time()
+        self.frame_times = [x for x in self.frame_times if t - x < 5] + [t]
+        if t - self.last_frame_write > CFG["frame_every_s"] and not os.path.exists("/tmp/guard/typing"):
+            tmp = os.path.join(BRIDGE, ".frame.tmp.jpg")
+            cv2.imwrite(tmp, img, [cv2.IMWRITE_JPEG_QUALITY, CFG["jpeg_quality"]])
+            os.replace(tmp, os.path.join(BRIDGE, "frame.jpg"))
+            self.last_frame_write = t
+        return img
+
+    # ------------------------------------------------------------ statut
+    def write_status(self):
+        cpu = None
+        try:
+            with open("/proc/loadavg") as f:
+                cpu = round(float(f.read().split()[0]) * 100)
+        except OSError:
+            pass
+        fps = round(len(self.frame_times) / 5, 1) if self.frame_times else None
+        avg = None
+        if self.cycles:
+            d = sum(c[0] for c in self.cycles[-10:]) / len(self.cycles[-10:])
+            u = sum(c[1] for c in self.cycles[-10:]) / len(self.cycles[-10:])
+            avg = {"cycle_s": round(d), "units": round(u, 1), "units_per_h": round(3600 * u / d) if d else None}
+        write_json_atomic(os.path.join(BRIDGE, "status.json"), {
+            "ts": now_iso(), "state": self.state, "paused": self.paused, "problem": self.problem,
+            "bag_pct": self.bag_pct, "money": None, "location_guess": self.location,
+            "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
+            "cycle_avg_last10": avg, "fps": fps, "cpu_pct": cpu, "bot_version": self.version,
+        })
+
+    def set_state(self, s):
+        if s != self.state:
+            log(f"état {self.state} -> {s}")
+            self.state = s
+            self.state_t0 = time.time()
+
+    def pause(self, problem=None, ev=None, **data):
+        inp.release_all()
+        try:
+            inp._xdo("mouseup", 1)
+        except Exception:
+            pass
+        self.paused = True
+        self.problem = problem
+        if ev:
+            event(ev, **data)
+        self.set_state("PAUSED")
+
+    # ------------------------------------------------------------ commandes (cmd.txt)
+    def read_commands(self):
+        p = os.path.join(BRIDGE, "cmd.txt")
+        try:
+            with open(p, encoding="utf-8") as f:
+                lines = f.read().splitlines()
+            open(p, "w").close()
+        except FileNotFoundError:
+            return
+        for line in lines:
+            line = line.split("#", 1)[0].strip()
+            if line:
+                self.run_command(line)
+
+    def run_command(self, line):
+        parts = line.split()
+        op, a = parts[0].lower(), parts[1:]
+        log(f"commande : {line}")
+        try:
+            if op == "pause" and not a:
+                self.pause("commande pause")
+            elif op == "resume" and not a:
+                self.paused, self.problem, self.fails = False, None, 0
+                self.set_state("IDLE")
+            elif op == "reload" and not a:
+                log("reload : redémarrage du processus du bot")
+                inp.release_all()
+                sys.exit(0)
+            elif op == "state" and len(a) == 1 and a[0] in ("IDLE", "GO_FIELD", "MINE", "GO_SELL", "SELL"):
+                self.paused, self.problem = False, None
+                self.set_state(a[0])
+            elif op == "hold" and len(a) == 2 and a[1].isdigit() and int(a[1]) <= 5000:
+                inp.hold(a[0], int(a[1]))
+            elif op == "press" and len(a) == 1:
+                inp.press(a[0])
+            elif op == "click" and len(a) == 2 and all(x.isdigit() for x in a):
+                inp.click(int(a[0]), int(a[1]))
+            elif op == "wait" and len(a) == 1 and a[0].isdigit() and int(a[0]) <= 30000:
+                time.sleep(int(a[0]) / 1000)
+            elif op == "move_to" and len(a) == 1 and a[0] in ("field", "sell"):
+                self.paused, self.problem = False, None
+                self.set_state("GO_FIELD" if a[0] == "field" else "GO_SELL")
+            elif op == "snap" and len(a) == 1 and a[0].replace("_", "").replace("-", "").isalnum():
+                if not os.path.exists("/tmp/guard/typing"):
+                    cv2.imwrite(f"/data/screenshots/{a[0]}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            elif op == "chat":
+                # Le chat passe par guardd (filtre de sortie). Désactivé tant que la phase 7 n'est pas faite.
+                event("CMD_INVALID", line=line[:60], reason="chat_disabled")
+            else:
+                event("CMD_INVALID", line=line[:60])
+        except SystemExit:
+            raise
+        except Exception as e:
+            event("CMD_INVALID", line=line[:60], reason=type(e).__name__)
+
+    # ------------------------------------------------------------ écrans hors jeu
+    def handle_menus(self, img):
+        """Gère titre / connexion / choix du serveur / chargement. True si on n'est pas en jeu."""
+        import login  # templates de guard (lecture seule) ; aucune saisie ici
+        k = login.screen_kind(img)
+        joining = login.score(img, "joining") >= 0.85
+        if joining:
+            self.location = "loading"
+            time.sleep(3)
+            return True
+        if k == "title":
+            self.location = "menu"
+            inp.click(640, 284)
+            time.sleep(3)
+            return True
+        if k == "login":
+            self.location = "menu"
+            r = guard("login")
+            log(f"connexion automatique : {r.get('ok')} {r.get('reason')}")
+            if not r.get("ok") and r.get("reason") != "no_login_screen":
+                self.pause("LOGIN_REQUIRED", "LOGIN_REQUIRED", reason=r.get("reason"))
+                self.set_state("LOGIN_REQUIRED")
+            return True
+        if k == "server_select":
+            self.location = "menu"
+            x, y = CFG["server_join_xy"][CFG["server"]]
+            inp.click(x, y)
+            log(f"JOIN serveur {CFG['server']}")
+            time.sleep(5)
+            return True
+        return False
+
+    def in_game(self, img):
+        pct, conf = vision.bag_fill(img)
+        hud = vision.match(img, "hud_bag_icon", (0, 0, 60, 50))[0] if vision.tpl("hud_bag_icon") is not None else 1.0
+        return conf >= 0.9 and hud >= 0.7
+
+    # ------------------------------------------------------------ navigation par repères
+    def goto_landmark(self, name, offset=(0, 0), thr=0.75, tries=3):
+        """Va au repère (template) + décalage. Re-détecte après chaque tentative."""
+        for _ in range(tries):
+            img = self.grab()
+            pos, score = vision.find(img, name, thr)
+            if pos is None:
+                return False
+            dx = pos[0] + offset[0] - vision.CHAR[0]
+            dy = pos[1] + offset[1] - vision.CHAR[1]
+            if abs(dx) < 16 and abs(dy) < 16:
+                return True
+            nav.goto(dx, dy, max_steps=40, log=lambda m: log("nav " + m))
+        img = self.grab()
+        pos, _ = vision.find(img, name, thr)
+        return pos is not None and abs(pos[0] + offset[0] - vision.CHAR[0]) < 24 \
+            and abs(pos[1] + offset[1] - vision.CHAR[1]) < 24
+
+    def legs(self, legs):
+        for dx, dy in legs:
+            ok, rx, ry = nav.goto(dx, dy, max_steps=70, log=lambda m: log("nav " + m))
+            if not ok:
+                log(f"segment ({dx},{dy}) incomplet, reste ({rx:.0f},{ry:.0f})")
+
+    def servo(self, name, offset, thr, tol=18, rounds=8):
+        """Asservissement visuel : amène le personnage à (repère + offset), en re-détectant le repère
+        à chaque tour (pas de dérive). Renvoie True si arrivé, False si repère perdu ou pas assez proche."""
+        for _ in range(rounds):
+            pos, _ = vision.find(self.grab(), name, thr)
+            if pos is None:
+                return False
+            dx = pos[0] + offset[0] - vision.CHAR[0]
+            dy = pos[1] + offset[1] - vision.CHAR[1]
+            if abs(dx) <= tol and abs(dy) <= tol:
+                return True
+            # Pas courts : on re-mesure le repère souvent.
+            k = min(1.0, 160 / max(abs(dx), abs(dy)))
+            nav.goto(dx * k, dy * k, tol=10, max_steps=14, log=lambda m: log("nav " + m))
+        return False
+
+    def in_field(self, img):
+        return vision.purple_ratio(img) > CFG["in_field_purple"] or len(vision.crystal_targets(img)) >= 3
+
+    def see(self, img):
+        """Repères visibles (nom -> position)."""
+        L = CFG["landmarks"]
+        out = {}
+        for name, thr in (("stones", L["stones_thr"]), ("board", L["board_thr"]), ("sell_platform", L["platform_thr"])):
+            pos, _ = vision.find(img, name, thr)
+            if pos is not None:
+                out[name] = pos
+        return out
+
+    def go_field(self):
+        """Priorité au repère le plus avancé sur le trajet : champ > pierres > tableau > plateforme."""
+        L = CFG["landmarks"]
+        for _ in range(CFG["route_rounds"]):
+            img = self.grab()
+            if self.in_field(img):
+                return True
+            seen = self.see(img)
+            if "stones" in seen:
+                if self.servo("stones", L["stones_west"], L["stones_thr"]):
+                    self.legs([tuple(L["stones_to_field"])])
+                continue
+            if "board" in seen:
+                self.servo("board", L["board_to_mid"], L["board_thr"])
+                if "stones" not in self.see(self.grab()):
+                    self.legs([tuple(L["mid_nudge_field"])])
+                continue
+            if "sell_platform" in seen:
+                self.legs([tuple(L["platform_exit"])])
+                continue
+            self.legs([tuple(L["explore_field"])])
+        return False
+
+    def go_sell(self):
+        """Priorité : bouton de vente > plateforme > tableau > pierres > champ."""
+        L = CFG["landmarks"]
+        for _ in range(CFG["route_rounds"]):
+            img = self.grab()
+            if vision.sell_prompt(img)[0] is not None:
+                return True
+            seen = self.see(img)
+            if "sell_platform" in seen:
+                if self.servo("sell_platform", L["on_platform"], L["platform_thr"], tol=10):
+                    time.sleep(0.5)
+                    if vision.sell_prompt(self.grab())[0] is None:
+                        # Sur le bord de la plateforme : un petit pas vers son centre.
+                        pos = self.see(self.grab()).get("sell_platform")
+                        if pos:
+                            nav.goto((pos[0] - vision.CHAR[0]) * 0.5, (pos[1] - vision.CHAR[1]) * 0.5,
+                                     tol=6, max_steps=4, log=lambda m: None)
+                continue
+            if "board" in seen:
+                self.servo("board", L["board_to_platform"], L["board_thr"])
+                continue
+            if "stones" in seen and not self.in_field(img):
+                self.servo("stones", L["stones_to_mid"], L["stones_thr"])
+                self.legs([tuple(L["mid_nudge_sell"])])
+                continue
+            if self.in_field(img):
+                self.legs([tuple(L["field_to_stones"])])
+                continue
+            self.legs([tuple(L["explore_sell"])])
+        return False
+
+    # ------------------------------------------------------------ minage et vente
+    def mine(self):
+        t_end = time.time() + CFG["mine_timeout_s"]
+        no_target = 0
+        while time.time() < t_end:
+            self.read_commands()
+            if self.paused or self.state != "MINE" or os.path.exists(os.path.join(BRIDGE, "STOP")):
+                return None
+            img = self.grab()
+            pct, conf = vision.bag_fill(img)
+            if conf >= 0.9:
+                self.bag_pct = pct
+            if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
+                return True
+            targets = vision.crystal_targets(img)
+            if not targets:
+                no_target += 1
+                if no_target > 3:
+                    # Plus de cristaux autour : avancer un peu plus loin dans le champ.
+                    nav.goto(*CFG["mine_shift"][no_target % len(CFG["mine_shift"])], max_steps=6, log=lambda m: None)
+                time.sleep(0.5)
+                continue
+            no_target = 0
+            # Clic maintenu en continu ; le pointeur passe d'un cristal à l'autre (~1 cristal/s).
+            inp._xdo("mousedown", 1)
+            try:
+                for x, y in targets[:CFG["mine_targets_per_hold"]]:
+                    inp.move_mouse(x, y)
+                    time.sleep(CFG["mine_dwell_s"])
+            finally:
+                inp._xdo("mouseup", 1)
+            self.write_status()
+        return False
+
+    def sell(self):
+        units = round((self.bag_pct or 0) * CFG["bag_size"] / 100)
+        inp.press("e")
+        t0 = time.time()
+        while time.time() - t0 < 15:
+            img = self.grab()
+            pct, conf = vision.bag_fill(img)
+            if conf >= 0.9 and pct == 0:
+                self.bag_pct = 0
+                self.units_sold += units
+                self.last_sale = {"ts": now_iso(), "units": units, "amount": None}
+                event("SOLD", units=units)
+                return True
+            time.sleep(0.5)
+        return False
+
+    # ------------------------------------------------------------ boucle
+    def check_frozen(self, img):
+        sig = vision.frame_signature(img)
+        self.sigs = (self.sigs + [sig])[-CFG["frozen_frames"]:]
+        if len(self.sigs) == CFG["frozen_frames"] and all(np.array_equal(sig, s) for s in self.sigs[:-1]):
+            return True
+        return False
+
+    def fail(self, what):
+        self.fails += 1
+        log(f"échec {what} ({self.fails}/{CFG['max_recoveries']})")
+        if self.fails >= CFG["max_recoveries"]:
+            self.pause(f"STUCK: {what}", "STUCK", where=what, state=self.state)
+            self.set_state("STUCK")
+
+    def tick(self):
+        self.read_commands()
+        if os.path.exists(os.path.join(BRIDGE, "STOP")):
+            if not self.paused:
+                self.pause("STOP")
+            time.sleep(2)
+            return
+        if self.paused:
+            self.grab()
+            time.sleep(1)
+            return
+        img = self.grab()
+        if self.check_frozen(img):
+            self.pause("écran figé", "UNKNOWN_SCREEN", reason="frozen")
+            return
+        if self.handle_menus(img):
+            self.zoomed = False
+            return
+        if not self.in_game(img):
+            self.location = None
+            if time.time() - self.state_t0 > 30:
+                self.pause("écran inconnu", "UNKNOWN_SCREEN")
+            time.sleep(1)
+            return
+        if not self.zoomed:
+            inp.move_mouse(640, 360)
+            for _ in range(20):
+                inp._xdo("click", 5)
+                time.sleep(0.05)
+            self.zoomed = True
+            return
+        pct, conf = vision.bag_fill(img)
+        if conf >= 0.9:
+            self.bag_pct = pct
+
+        if self.state in ("IDLE", "LOGIN_REQUIRED", "UNKNOWN_SCREEN", "STUCK"):
+            self.cycle_t0 = self.cycle_t0 or time.time()
+            self.set_state("GO_SELL" if (self.bag_pct or 0) >= 100 else "GO_FIELD")
+        elif self.state == "GO_FIELD":
+            if self.go_field():
+                self.location, self.fails = "champ_amethyste", 0
+                self.set_state("MINE")
+            else:
+                self.fail("trajet vers le champ")
+        elif self.state == "MINE":
+            r = self.mine()
+            if r:
+                event("BAG_FULL")
+                self.set_state("GO_SELL")
+            elif r is False:
+                self.fail("minage (délai dépassé)")
+        elif self.state == "GO_SELL":
+            if self.go_sell():
+                self.location, self.fails = "plateforme_vente", 0
+                self.set_state("SELL")
+            else:
+                self.fail("trajet vers la vente")
+        elif self.state == "SELL":
+            if self.sell():
+                dur = time.time() - (self.cycle_t0 or time.time())
+                units = self.last_sale["units"]
+                self.cycles = (self.cycles + [(dur, units)])[-50:]
+                self.cycle_count += 1
+                event("CYCLE_DONE", n=self.cycle_count, seconds=round(dur), units=units)
+                self.cycle_t0 = time.time()
+                self.set_state("GO_FIELD")
+            else:
+                self.fail("vente")
+        self.write_status()
+
+
+def main():
+    os.makedirs(BRIDGE, exist_ok=True)
+    bot = Bot()
+    event("STARTED", version=bot.version)
+    while True:
+        try:
+            bot.tick()
+        except SystemExit:
+            raise
+        except Exception as e:
+            inp.release_all()
+            log("erreur : " + "".join(traceback.format_exception_only(type(e), e)).strip())
+            bot.fail(f"exception {type(e).__name__}")
+            time.sleep(2)
+
+
+if __name__ == "__main__":
+    main()

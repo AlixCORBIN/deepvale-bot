@@ -1,0 +1,115 @@
+"""Vision du bot (pixels seulement). Chaque détecteur renvoie une valeur et une confiance ;
+sous le seuil, le résultat est « inconnu » (None), jamais « vrai ».
+
+Coordonnées pour 1280x720. Templates : game/bot/templates/ (non publiés, voir README).
+"""
+import os
+
+import cv2
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TPL_DIR = os.path.join(HERE, "templates")
+GUARD_TPL_DIR = "/opt/guard/templates"
+CHAR = (640, 335)             # position écran du personnage (caméra centrée)
+
+BAG_BAR = (36, 143, 18, 30)   # x1, x2, y1, y2 de la jauge du sac
+_tpl = {}
+
+
+def tpl(name):
+    if name not in _tpl:
+        for d in (TPL_DIR, GUARD_TPL_DIR):
+            p = os.path.join(d, name + ".png")
+            if os.path.exists(p):
+                _tpl[name] = cv2.imread(p)
+                break
+        else:
+            _tpl[name] = None
+    return _tpl[name]
+
+
+def match(img, name, region=None):
+    """Meilleur score et centre (x, y) écran du template. (0.0, None) si template absent."""
+    t = tpl(name)
+    if t is None:
+        return 0.0, None
+    x0, y0 = 0, 0
+    if region:
+        x0, y0, x1, y1 = region
+        img = img[y0:y1, x0:x1]
+    if img.shape[0] < t.shape[0] or img.shape[1] < t.shape[1]:
+        return 0.0, None
+    res = cv2.matchTemplate(img, t, cv2.TM_CCOEFF_NORMED)
+    _, score, _, loc = cv2.minMaxLoc(res)
+    return float(score), (x0 + loc[0] + t.shape[1] // 2, y0 + loc[1] + t.shape[0] // 2)
+
+
+def bag_fill(img):
+    """(pourcentage 0-100, confiance). Pixels de jauge = saturés et clairs (vert, jaune ou rouge)."""
+    x1, x2, y1, y2 = BAG_BAR
+    band = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    filled_cols = ((band[:, :, 1] > 90) & (band[:, :, 2] > 120)).mean(axis=0) > 0.5
+    # Le remplissage est contigu depuis la gauche : la confiance baisse si ce n'est pas le cas.
+    n = int(filled_cols.sum())
+    if n >= filled_cols.size - 4:          # les dernières colonnes sont le cadre : jauge pleine
+        return 100, 0.95
+    contiguous = n == 0 or bool(filled_cols[:n].all())
+    pct = round(100 * n / filled_cols.size)
+    # Le cadre de la jauge doit être là (fond bleu nuit sur la partie vide, ou jauge pleine).
+    empty = band[:, n:, :] if n < filled_cols.size else None
+    frame_ok = empty is None or (np.median(empty[:, :, 2]) < 110)
+    conf = 0.95 if (contiguous and frame_ok) else 0.3
+    return pct, conf
+
+
+def sell_prompt(img):
+    """'sell' (bouton SELL ORE), 'empty' (BAG EMPTY) ou None, avec confiance."""
+    region = (480, 560, 800, 620)
+    s1, _ = match(img, "prompt_sell_ore", region)
+    s2, _ = match(img, "prompt_bag_empty", region)
+    if max(s1, s2) < 0.8:
+        return None, max(s1, s2)
+    return ("sell" if s1 >= s2 else "empty"), max(s1, s2)
+
+
+def bag_full_banner(img):
+    s, _ = match(img, "banner_bag_full", (0, 540, 420, 700))
+    return s >= 0.8, s
+
+
+def find(img, name, thr=0.75, region=None):
+    """Position écran du template si trouvé (score >= thr), sinon None ; et le score."""
+    s, c = match(img, name, region)
+    return (c if s >= thr else None), s
+
+
+def crystal_targets(img, color="amethyst", radius=170, max_n=8):
+    """Points de cristaux autour du personnage, triés par distance (pour viser au clic gauche)."""
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    if color == "amethyst":
+        mask = cv2.inRange(hsv, (125, 90, 90), (160, 255, 255))
+    else:
+        return []
+    cx, cy = CHAR
+    yy, xx = np.ogrid[:img.shape[0], :img.shape[1]]
+    near = (xx - cx) ** 2 + ((yy - cy) * 1.8) ** 2 <= radius ** 2   # ellipse isométrique
+    mask = mask & near.astype(np.uint8) * 255
+    mask[cy - 40:cy + 25, cx - 18:cx + 18] = 0                      # le personnage lui-même
+    n, _, stats, cents = cv2.connectedComponentsWithStats(mask)
+    pts = [(int(cents[i][0]), int(cents[i][1]), int(stats[i, cv2.CC_STAT_AREA])) for i in range(1, n)
+           if stats[i, cv2.CC_STAT_AREA] >= 25]
+    pts.sort(key=lambda p: (p[0] - cx) ** 2 + (p[1] - cy) ** 2)
+    return [(x, y) for x, y, _ in pts[:max_n]]
+
+
+def purple_ratio(img, region=(440, 235, 840, 435)):
+    """Part de pixels améthyste autour du personnage (indice « je suis dans le champ »)."""
+    x1, y1, x2, y2 = region
+    hsv = cv2.cvtColor(img[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+    return float((cv2.inRange(hsv, (125, 90, 90), (160, 255, 255)) > 0).mean())
+
+
+def frame_signature(img):
+    """Petite signature pour détecter un écran figé."""
+    return cv2.resize(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (32, 18), interpolation=cv2.INTER_AREA)
