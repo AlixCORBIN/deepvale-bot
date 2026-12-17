@@ -135,6 +135,7 @@ class Supervisor:
         self.t_replan, self.manual_field_until = 0.0, 0.0
         self.retry_t = 0.0
         self.reinjects = []
+        self.on_turn_in = None
         self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué)
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
@@ -395,10 +396,16 @@ class Supervisor:
                     break
                 time.sleep(1)
             for q in ids:
-                raw = self.cdp.eval(f"window.DVM.questTurnIn({json.dumps(q)})", timeout=240, wait=True)
+                J = json.dumps(q)
+                title = self.cdp.eval(f"(() => {{ const M = window.__mine, C = M.QUEST_CHAINS.find(c => c.id === {J}); "
+                                      f"const Q = C && C.quests[M.state.quests[{J}].i]; return Q ? Q.title : ''; }})()")
+                raw = self.cdp.eval(f"window.DVM.questTurnIn({J})", timeout=240, wait=True)
                 r = json.loads(raw) if raw else {"ok": False, "why": "pas de réponse"}
                 if r.get("ok"):
-                    self.event("QUEST_TURNED_IN", npc=q, reward=r.get("reward"), next=r.get("next"))
+                    self.event("QUEST_TURNED_IN", npc=q, quest=str(title or "")[:40], reward=r.get("reward"),
+                               next=r.get("next"))
+                    if self.on_turn_in:
+                        self.on_turn_in(str(title or ""), r.get("reward"))
                 else:
                     self.quest_retry[q] = time.time() + 1800
                     self.event("QUEST_TURNIN_FAIL", npc=q, why=str(r.get("why"))[:80])

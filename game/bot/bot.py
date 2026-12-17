@@ -28,6 +28,7 @@ import input as inp  # noqa: E402
 import chatparse  # noqa: E402
 import chatgate  # noqa: E402  (guard/, lecture seule)
 import dvm  # noqa: E402
+import progress  # noqa: E402
 import netwatch  # noqa: E402
 import novelty  # noqa: E402
 import quests  # noqa: E402
@@ -158,6 +159,10 @@ class Bot:
             self.client_chat.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
+        # progress.json (format v2, COORDINATION.md) : fil indépendant, données exactes du client, pause et DVM compris.
+        self.progress = progress.ProgressWriter(dvm.CDP(), BRIDGE, log)
+        self.progress.start()
+        self.dvm.on_turn_in = self.progress.record_turn_in
         self._progress = None
         self._opchat_wait_ev = 0
         self.problem = None
@@ -1100,10 +1105,6 @@ class Bot:
             self.money = st.get("coins", self.money)
             if st.get("bagCap"):
                 self.bag_pct = round(100 * (st.get("bag") or 0) / st["bagCap"])
-            pr = self.dvm.progress()
-            if {k: v for k, v in pr.items() if k != "ts"} != self._progress:
-                self._progress = {k: v for k, v in pr.items() if k != "ts"}
-                write_json_atomic(os.path.join(BRIDGE, "progress.json"), pr)
         if not self.dvm.active:
             # DVM_FAIL : retour à la boucle vision.
             log("DVM inactif : retour à la boucle vision")
