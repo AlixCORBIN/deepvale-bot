@@ -172,6 +172,7 @@ class Bot:
         self.homes = 0
         self.mine_color = CFG.get("mine_color", "amethyst")
         self.dense_color = None              # quête : ne miner que dans la zone dense du champ
+        self.no_slash = False                # quête à couleur imposée : minage au clic seulement
         self.quest = self.load_quest()
         self.stuck_times = []
         self.was_in_game = False
@@ -445,11 +446,14 @@ class Bot:
         t2 = time.time()
         if step is None and not self.paused:
             self.set_state("MINE")
-            self.mine_color, self.dense_color = "any", quests.dense_color(field)
+            color = q.get("color")
+            self.mine_color, self.dense_color = (color or "any"), (color or quests.dense_color(field))
+            self.no_slash = bool(color)
             try:
                 r = self.mine()
             finally:
                 self.mine_color, self.dense_color = CFG.get("mine_color", "amethyst"), None
+                self.no_slash = False
             if r is None:                   # pause ou commande pendant le minage
                 return
             if not r:
@@ -474,7 +478,7 @@ class Bot:
             except OSError:
                 pass
         if q["done"] >= q["n"]:
-            event("QUEST_DONE", field=field, done=q["done"], n=q["n"], started=q["started"])
+            event("QUEST_DONE", field=field, done=q["done"], n=q["n"], started=q["started"], color=q.get("color"))
             self.quest = None
         elif q["fails"] >= 3:
             event("QUEST_ABORT", reason="3 échecs de suite", field=field, done=q["done"], n=q["n"])
@@ -564,12 +568,13 @@ class Bot:
             elif op == "snap" and len(a) == 1 and a[0].replace("_", "").replace("-", "").isalnum():
                 if not os.path.exists("/tmp/guard/typing"):
                     cv2.imwrite(f"/data/screenshots/{a[0]}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
-            elif op == "quest_field" and len(a) == 2 and a[0] in quests.FIELDS and a[1].isdigit() \
-                    and 1 <= int(a[1]) <= 50:
+            elif op == "quest_field" and len(a) in (2, 3) and a[0] in quests.FIELDS and a[1].isdigit() \
+                    and 1 <= int(a[1]) <= 50 and (len(a) == 2 or a[2] in ("amethyst", "emerald", "quartz")):
+                # 3e argument facultatif : ne miner qu'une couleur, au clic, sans SLASH (le SLASH prend tout).
                 self.quest = {"field": a[0], "n": int(a[1]), "done": 0, "fails": 0, "started": now_iso(),
-                              "last": None}
+                              "last": None, "color": a[2] if len(a) == 3 else None}
                 self.save_quest()
-                event("QUEST_START", field=a[0], n=int(a[1]))
+                event("QUEST_START", field=a[0], n=int(a[1]), color=self.quest["color"])
                 self.unpause()
                 self.set_state("IDLE")
             elif op == "talk" and a == ["flint"]:
@@ -607,8 +612,7 @@ class Bot:
             inp.press("e")
             time.sleep(1.6)
             cv2.imwrite(f"{d}/{stamp}_{npc}_{i}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
-        inp.press("Escape")
-        time.sleep(1.5)
+        time.sleep(1.5)            # pas d'Échap : sans dialogue ouvert, il ouvre le menu pause du jeu
         after = self.read_money(self.grab())
         delta = (after - before) if (before is not None and after is not None) else None
         event("NPC_TALK", npc=npc, money_before=before, money_after=after, delta=delta, snaps=f"npc/{stamp}_{npc}_*.jpg")
@@ -886,7 +890,8 @@ class Bot:
             self.read_money(img)
             if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
                 return True
-            if time.time() - last_slash >= CFG.get("slash_cooldown_s", 10.5) or slash_fail == 0 and last_slash == 0:
+            if not self.no_slash and (time.time() - last_slash >= CFG.get("slash_cooldown_s", 10.5)
+                                      or slash_fail == 0 and last_slash == 0):
                 last_slash = time.time()
                 if self.try_slash():
                     slash_fail = 0
