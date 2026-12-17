@@ -176,6 +176,7 @@ class Bot:
         self.mine_color = CFG.get("mine_color", "amethyst")
         self.dense_color = None              # quête : ne miner que dans la zone dense du champ
         self.no_slash = False                # quête à couleur imposée : minage au clic seulement
+        self.sparse = False                  # cristaux rares (émeraudes du Quartz Ring) : marcher vers eux
         self.quest = self.load_quest()
         self.stuck_times = []
         self.was_in_game = False
@@ -463,14 +464,15 @@ class Bot:
             # Couleur ciblée, mais seulement dans la zone dense du champ de la quête : avec dense = couleur, le bot
             # quittait le Prism pour l'île d'améthyste voisine (mesuré 2026-12-17 : 3 sacs -> +20 seulement).
             self.mine_color, self.dense_color = (color or "any"), quests.dense_color(field)
-            if color == "emerald" and field == "quartz":
-                self.mine_color = "emerald_dim"     # émeraudes du Ring : plus sombres (mesuré 2026-12-17)
+            # Émeraudes du Quartz Ring : rares, vives (masque emerald normal). Le masque sombre « emerald_dim » visait
+            # les tiges vertes des fleurs violettes (mesuré 2026-12-17 : 11 sacs, 0 émeraude).
+            self.sparse = (color == "emerald" and field == "quartz")
             self.no_slash = bool(color)
             try:
                 r = self.mine()
             finally:
                 self.mine_color, self.dense_color = CFG.get("mine_color", "amethyst"), None
-                self.no_slash = False
+                self.no_slash = self.sparse = False
             if r is None:                   # pause ou commande pendant le minage
                 return
             if not r:
@@ -954,7 +956,7 @@ class Bot:
                 return True
             if conf >= 0.9 and pct > pct_seen:
                 pct_seen, moves = pct, 0
-            if moves >= 3 and self.mine_color != "emerald_dim":
+            if moves >= 3 and not self.sparse:
                 # Mesuré le 2026-12-17 : quand le trajet finit hors du champ (gué, rebord au-dessus du Quartz Ring),
                 # le bot enchaînait 7 déplacements pendant ~2 min. Après 3 sans progrès, on rend la main (échec).
                 log("minage abandonné : 3 déplacements sans progrès du sac (hors du champ ?)")
@@ -982,7 +984,7 @@ class Bot:
             targets = vision.crystal_targets(img, self.mine_color)
             if self.dense_color:
                 targets = vision.dense_only(img, targets, self.dense_color)
-            if not targets and self.mine_color == "emerald_dim":
+            if not targets and self.sparse:
                 # Émeraudes éparses : marcher vers la plus proche visible dans le champ plutôt qu'au hasard.
                 far = vision.dense_only(img, vision.crystal_targets(img, self.mine_color, radius=420), self.dense_color)
                 if far and moves < 3:
