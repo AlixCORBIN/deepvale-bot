@@ -3,6 +3,36 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-17 21:05 : DVM v2, mode argent, WICKER BASKET
+
+**Gain mesuré de l'analyse de 16:00** : BUCKET + GLOVES : ~26.700-27.000 pièces/h au Quartz Ring (stable de 15:53
+à 19:46, v1 puis v2).
+
+**Charms (règle d'Alix : mesurer avant d'en tirer d'autres)** : 109 charms tirés (15:27-18:48, ~109.000 pièces). Les
+10 posés (choisis pour l'objet ramassé, pas pour les pièces) donnaient +5,8 % de cristaux par case au Quartz Ring
+(1,55 -> 1,64, modèle du jeu), ~+1.500 pièces/h : très mauvais rapport. Le mode argent les choisit pour les pièces
+(8 QUARTZ CAVERN + QUARTZ SIGIL + HAWK EYE + QUARTZ PEBBLE à la Quartz Cavern). Tirages coupés (`enchAbove 0`) ; budget
+DVM : 10 % de l'argent par heure au plus pour les charms.
+
+**Tour mesuré en mode argent** (Quartz Cavern, sac 850, convoyeur 9, WHITE EXTRACT) : ~55 s, ~840 pièces par tour ;
+vente 16-23 s. **~52.000 pièces/h sur 58 min** (19:50-20:49), contre ~26.700 en farm au Quartz Ring : **×1,95**.
+Le modèle prévoyait 55-58.000 (réel = 93 % du modèle).
+
+**Goulot** : avec un sac de 850 et un tour de 55 s, trajets + vente pèsent environ la moitié du tour : le sac.
+
+| Amélioration | Gain estimé | Coût | Remboursement | Décision |
+|---|---|---|---|---|
+| WICKER BASKET (sac 850 -> 2.550) | +25,2 % (modèle : 8,37 -> 10,48 pièces/s), ~+13.000/h | 20.000 + 40 bois + 4 ficelles | ~1,5 h | **acheté** (dvm_buy, 21:01) |
+| Défi de Pip (CHALLENGE CHARM) | ~+13-16 % de cristaux | 1.000 | ~15 min | accord d'Alix requis |
+| HIKING CAP / JACKET (sanctuaire) | à calculer | 25.000 / 45.000 + soie | - | soie manquante |
+| MAPLE PICKAXE | à calculer | 160.000 + matières | - | plus tard |
+| ROOT GATE (zone 4) | champs à ×3 (obsidienne, pyrite) | 120.000 | - | à étudier |
+
+**Décision** : WICKER BASKET acheté (BUY_OK 21:01:34, 141.955 -> 121.955, sac 850 -> 2.550). Le mode argent a choisi
+ensuite les Hot Spring Rocks.
+
+**Gain mesuré ensuite** : à compléter à l'analyse suivante (1 h de mode argent avec le WICKER BASKET).
+
 ## 2026-12-17 16:00 : Quartz Ring, STONE PICKAXE, sac 850 (BUCKET), convoyeur niv. 8, GLOVES
 
 **Tour mesuré** (4 tours de 15:53 à 15:58, sacs de 834 à 850) : 118 s

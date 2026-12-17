@@ -91,5 +91,17 @@
    "leaf": 12
   },
   "status": "acheté"
+ },
+ {
+  "id": "basket",
+  "name": "WICKER BASKET",
+  "coins": 20000,
+  "items": {
+   "wood": 40,
+   "twine": 4
+  },
+  "where": "sanctuaire de l'érable (zone 2), présentoir repéré par dvm_scout",
+  "gain": "sac 2.550",
+  "status": "acheté"
  }
 ]
