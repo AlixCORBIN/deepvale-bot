@@ -32,6 +32,15 @@ class State:
     def __init__(self):
         self.done = set()           # noms de fichiers déjà traités (envoyés ou refusés)
         self.sent = deque()         # horodatages des envois (fenêtre d'une heure)
+        # Au démarrage, les messages déjà trop vieux pour partir sont écartés sans événement (avant : un
+        # CHAT_REFUSED « expired » par ancien fichier à chaque redémarrage du conteneur).
+        try:
+            now = time.time()
+            for n in os.listdir(OPCHAT_DIR):
+                if n.endswith(".json") and now - os.path.getmtime(os.path.join(OPCHAT_DIR, n)) > MAX_AGE_S:
+                    self.done.add(n)
+        except OSError:
+            pass
 
 
 def _age_s(msg, path):

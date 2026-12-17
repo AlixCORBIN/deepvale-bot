@@ -36,3 +36,16 @@ def test_hour_limit():
 
 if __name__ == "__main__":
     test_flow(); test_hour_limit(); print("ok")
+
+
+def test_anciens_messages_ecartes_sans_evenement_au_demarrage():
+    import json, os, tempfile, time
+    import opchat
+    d = tempfile.mkdtemp(); opchat.OPCHAT_DIR = d
+    old = os.path.join(d, "20261216T195553-aaa.json")
+    with open(old, "w") as f:
+        json.dump({"id": "aaa", "ts": "2026-12-16T19:55:53+01:00", "text": "x"}, f)
+    t = time.time() - 3600
+    os.utime(old, (t, t))
+    st = opchat.State()
+    assert opchat.poll(st, [], [], lambda s: None) == {"ok": True, "idle": True}
