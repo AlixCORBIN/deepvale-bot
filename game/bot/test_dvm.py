@@ -39,7 +39,7 @@ class FakeCDP:
     def __init__(self, replies):
         self.replies, self.calls = list(replies), []
 
-    def eval(self, expr, timeout=20):
+    def eval(self, expr, timeout=20, wait=False):
         self.calls.append(expr)
         return self.replies.pop(0) if self.replies else "ok"
 
@@ -59,7 +59,7 @@ def status(**kw):
 
 
 def test_fail_when_no_gain_for_5_min(monkeypatch):
-    sup, evs, _ = make([status(), status()])
+    sup, evs, _ = make([status(), "[]", status(), "[]"])
     sup.active = True
     sup.poll()
     sup.t_status = 0
@@ -75,6 +75,7 @@ def test_fail_when_mine_disappears():
     sup.poll()
     sup.t_status = 0
     sup.no_mine_since -= dvm.NO_MINE_GRACE_S + 1
+    sup.boot_t -= 301
     sup.poll()
     assert any(k == "DVM_FAIL" for k, _ in evs)
 
@@ -100,3 +101,26 @@ def test_progress_from_quests():
                               "goals": [{"t": "mine", "n": 50}, {"t": "mine", "n": 100}]}]}
     pr = sup.progress()
     assert pr["quest"] == {"name": "ODD ONES OUT", "giver": "FLINT", "done": 77, "goal": 150}
+
+
+def test_quete_prete_puis_remise_apres_vente(monkeypatch):
+    sup, evs, _ = make([])
+    sup.active = True
+    calls = []
+    monkeypatch.setattr(sup, "turn_in", lambda ids: calls.append(ids))
+    sup.cdp.replies = ['["bram"]']
+    sup.quest_check({"trips": 3, "bag": 200, "bagCap": 300, "phase": "farm"})
+    assert [k for k, _ in evs] == ["QUEST_READY"] and not calls
+    sup.cdp.replies = ['["bram"]']
+    sup.quest_check({"trips": 3, "bag": 250, "bagCap": 300, "phase": "farm"})
+    assert not calls                                  # pas encore vendu
+    sup.cdp.replies = ['["bram"]']
+    sup.quest_check({"trips": 4, "bag": 10, "bagCap": 300, "phase": "farm"})
+    assert calls == [["bram"]]
+
+
+def test_quete_id_invalide_ignoree():
+    sup, evs, _ = make(['["x; evil()"]'])
+    sup.active = True
+    sup.quest_check({"trips": 0})
+    assert evs == []

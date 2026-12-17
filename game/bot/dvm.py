@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-3"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-4"   # doit égaler D.version dans guard/dvm/dvm.js
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
@@ -93,7 +93,7 @@ class CDP:
     def __init__(self, port=9222):
         self.port = port
 
-    def eval(self, expr, timeout=20):
+    def eval(self, expr, timeout=20, wait=False):
         with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=3) as r:
             pages = json.load(r)
         page = next((p for p in pages if p.get("type") == "page" and "deepvale" in p.get("url", "")), None)
@@ -102,7 +102,7 @@ class CDP:
         ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=timeout, suppress_origin=True)
         try:
             ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
-                                "params": {"expression": expr, "returnByValue": True}}))
+                                "params": {"expression": expr, "returnByValue": True, "awaitPromise": bool(wait)}}))
             while True:
                 m = json.loads(ws.recv())
                 if m.get("id") == 1:
@@ -129,6 +129,8 @@ class Supervisor:
         self.reinjected_t = 0
         self.shop_seen = {}
         self.t_learned = time.time()
+        self.quest_wait, self.quest_retry = None, {}
+        self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
             self.active, self.field = bool(d.get("active")), d.get("field")
@@ -219,7 +221,7 @@ class Supervisor:
             r = "ERR " + str(e)[:80]
         if r == "NOMINE" or (isinstance(r, str) and r.startswith("ERR")):
             self.no_mine_since = self.no_mine_since or now
-            if self.active and now - self.no_mine_since > NO_MINE_GRACE_S:
+            if self.active and now - self.no_mine_since > NO_MINE_GRACE_S and now - self.boot_t > 300:
                 self.fail("window.__mine absent (" + r[:60] + ")")
             return None
         self.no_mine_since = None
@@ -256,7 +258,62 @@ class Supervisor:
         if now - self.t_learned > 600:
             self.save_learned()
         self.shop_check(st)
+        if self.active:
+            self.quest_check(st)
         return st
+
+    # ------------------------------------------------------------ quêtes automatiques
+    def quest_check(self, st):
+        """Quête finie (M.state.quests[..].st == 2) -> QUEST_READY ; après la vente suivante : arrêt de DVM, remise au
+        PNJ (DVM.questTurnIn : marche, E, dialogue, acceptation de la suivante), champ choisi par DVM.questPlan, relance."""
+        now = time.time()
+        try:
+            ready = json.loads(self.cdp.eval("JSON.stringify(window.DVM && window.DVM.questReady ? window.DVM.questReady() : [])"))
+        except Exception:
+            return
+        ready = [q for q in ready if isinstance(q, str) and IDENT.match(q) and now >= self.quest_retry.get(q, 0)]
+        if not ready:
+            self.quest_wait = None
+            return
+        if self.quest_wait is None:
+            self.quest_wait = {"ids": ready, "trips": st.get("trips") or 0, "t": now}
+            self.event("QUEST_READY", npcs=ready)
+            return
+        cap = st.get("bagCap") or 1
+        after_sale = (st.get("trips") or 0) > self.quest_wait["trips"] or (st.get("bag") or 0) < 0.15 * cap
+        if not (after_sale and st.get("phase") in ("farm", "voyage")) and now - self.quest_wait["t"] < 900:
+            return
+        self.turn_in(ready)
+
+    def turn_in(self, ids):
+        field0 = self.field
+        try:
+            self.cdp.eval("(window.DVM.stop(), 'ok')")
+            for _ in range(90):
+                if self.cdp.eval("window.DVM.phase === 'idle'") is True:
+                    break
+                time.sleep(1)
+            for q in ids:
+                raw = self.cdp.eval(f"window.DVM.questTurnIn({json.dumps(q)})", timeout=240, wait=True)
+                r = json.loads(raw) if raw else {"ok": False, "why": "pas de réponse"}
+                if r.get("ok"):
+                    self.event("QUEST_TURNED_IN", npc=q, reward=r.get("reward"), next=r.get("next"))
+                else:
+                    self.quest_retry[q] = time.time() + 1800
+                    self.event("QUEST_TURNIN_FAIL", npc=q, why=str(r.get("why"))[:80])
+            plan = json.loads(self.cdp.eval("window.DVM.questPlan()") or "{}")
+            field = plan.get("field") if plan.get("field") in FIELDS else field0
+            if plan.get("field"):
+                self.event("QUEST_FIELD", field=field, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"))
+        except Exception as e:
+            self.log(f"remise de quête : {e}")
+            field = field0
+        self.quest_wait = None
+        self.active = False
+        try:
+            self.start(field or "Quartz Ring")
+        except Exception as e:
+            self.fail(f"relance après remise : {e}")
 
     # ------------------------------------------------------------ mémoire (bridge/dvm_learned.json)
     def _learned_path(self):
