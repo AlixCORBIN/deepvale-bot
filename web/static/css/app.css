@@ -185,3 +185,8 @@ textarea.da-input { min-height: 96px; padding: var(--space-3); resize: vertical;
 .memp__meta { color: var(--ink-muted); margin-left: auto; }
 .memp__body { display: grid; gap: var(--space-2); padding: var(--space-2) 0 var(--space-2); }
 .memp__body p { margin: 0; }
+
+/* « Répondre » dans le fil du chat */
+.feed li .ask__btn { grid-column: 3; justify-self: start; }
+.feed li form.ask { grid-column: 2 / -1; display: grid; gap: var(--space-2); padding: var(--space-2) 0; }
+.feed li form.ask .ask__hint { max-width: 520px; }

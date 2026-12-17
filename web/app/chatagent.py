@@ -11,6 +11,11 @@
 Mémoire de l'agent (/chat_memory, écrit par deepvale-chat, monté ici en lecture seule) : players.json et notes.md,
 montrés tels quels dans l'onglet Chat du jeu. L'interface ne les modifie jamais.
 
+« Répondre » (onglet Chat du jeu) : l'interface vérifie que le message est dans le journal du bot (événement CHAT
+de moins de 30 min), puis dépose une demande dans /chat_ctx/requests/ (deepvale-chat la monte en lecture seule ;
+seul ce conteneur l'écrit, comme /opchat). La consigne facultative (100 caractères) n'est lue que par l'agent.
+La réponse produite part sans clic (ask_tick), même hors mode automatique, sauf si elle est bloquée ou signalée.
+
 Le texte des propositions, des messages auxquels elles répondent et de la mémoire vient du jeu ou du modèle :
 donnée non fiable, affichée par textContent uniquement.
 """
@@ -33,7 +38,11 @@ CTL = Path(os.environ.get("CHAT_CTL_DIR", "/chat_ctl"))
 MEM = Path(os.environ.get("CHAT_MEMORY_DIR", "/chat_memory"))
 MEM_PLAYERS_MAX = 80
 TONES = ("sympa", "troll", "hostile", "neutre")
-KINDS = ("reply", "ambient", "greet", "announce", "event", "catchup")
+KINDS = ("reply", "ambient", "greet", "announce", "event", "catchup", "asked")
+ASK_MSG_MAX_AGE_S = 30 * 60   # on ne demande une réponse qu'à un message de moins de 30 min
+ASK_SEND_MAX_AGE_S = 120      # la réponse produite part si elle a moins de 2 min
+HINT_MAX = 100
+EVENTS_SCAN_BYTES = 4_000_000
 NOTE_LINE = re.compile(r"^- (\d{4}-\d\d-\d\d \d\d:\d\d) \| ([^|]{1,40}) \| (.+)$")
 DRAFT_ID = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{6}$")
 SEND_MAX_AGE_S = 300          # au-delà, une proposition est périmée (opchat l'ignorerait de toute façon)
@@ -137,6 +146,7 @@ def drafts():
             "other_bot": bool(d.get("other_bot")), "status": status_of(d, dec),
             "kind": d.get("kind") if d.get("kind") in KINDS else "reply", "cut": bool(d.get("cut")),
             "draw": _draw(d.get("draw")),
+            "hint": _s(d.get("hint"), HINT_MAX) or None, "refusal": _s(d.get("refusal"), 200) or None,
             "bot_kind": d.get("bot_kind") if d.get("bot_kind") in ("claude", "rival") else None,
             "decided_at": _s((dec or {}).get("ts"), 40) or None, "opchat_id": _s((dec or {}).get("opchat_id"), 64) or None,
             "error": _s((dec or {}).get("error"), 200) or None,
@@ -184,7 +194,8 @@ def memory_view():
 def agent_state():
     st = _read_json(OUT / "state.json") or {}
     keep = ("ts", "running", "disabled", "model", "pseudo_set", "other_bots", "proposals_1h", "calls_1h",
-            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip")
+            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo",
+            "asks_pending")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,
         "greet": {"p": _num01(st.get("greet_p")), "draws": greet_draws(st)} if st else None,
@@ -315,9 +326,99 @@ def auto_tick():
     return done
 
 
+def _ctx_dir():
+    from . import chatctx
+    return chatctx.CTX
+
+
+def find_chat(ts, frm, text):
+    """L'événement CHAT exact (heure, auteur, texte) dans le journal du bot, ou None."""
+    p = Path(actions.CTX.get("bridge") or "/bridge") / "events.log"
+    try:
+        with open(p, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - EVENTS_SCAN_BYTES))
+            lines = f.read().decode("utf-8", "replace").splitlines()
+    except OSError:
+        return None
+    for line in reversed(lines):
+        if '"CHAT"' not in line:
+            continue
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        d = e.get("data") if isinstance(e, dict) else None
+        if e.get("type") == "CHAT" and isinstance(d, dict) and e.get("ts") == ts and d.get("from") == frm \
+                and d.get("text") == text:
+            return e
+    return None
+
+
+class Ask(BaseModel):
+    ts: str = Field(max_length=40)
+    sender: str = Field(alias="from", max_length=40)
+    text: str = Field(max_length=300)
+    hint: str = Field("", max_length=HINT_MAX)
+
+
+@router.post("/api/chat/ask")
+def ask_reply(a: Ask):
+    """« Répondre » : demande à l'agent une réponse à ce message (jamais RIEN, sauf ligne rouge motivée)."""
+    actions.rate_limit()
+    hint = " ".join(a.hint.split())
+    if any(not ch.isprintable() for ch in hint):
+        raise HTTPException(422, "Caractères de contrôle refusés dans la consigne.")
+    if not a.sender.strip():
+        raise HTTPException(422, "Annonce du jeu : pas de réponse sur demande.")
+    if find_chat(a.ts, a.sender, a.text) is None:
+        raise HTTPException(404, "Message introuvable dans le journal du bot.")
+    age = _age_s(a.ts)
+    if age is None or age > ASK_MSG_MAX_AGE_S:
+        raise HTTPException(422, "Message de plus de 30 minutes : trop tard pour y répondre.")
+    st = _read_json(OUT / "state.json") or {}
+    me = str(st.get("pseudo") or "")
+    if me and a.sender.strip().upper() == me.upper():
+        raise HTTPException(422, "C'est un message du bot lui-même.")
+    d = _ctx_dir() / "requests"
+    aid = time.strftime("ask-%Y%m%dT%H%M%S-") + os.urandom(3).hex()
+    rec = {"id": aid, "ts": a.ts, "from": a.sender, "text": a.text, "hint": hint,
+           "asked_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    try:
+        d.mkdir(exist_ok=True)
+        tmp = d / f".{aid}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False)
+        os.replace(tmp, d / f"{aid}.json")
+    except OSError:
+        raise HTTPException(503, "chat_ctx/ n'est pas accessible en écriture.")
+    actions.audit(f"chat agent réponse demandée {aid} à {a.sender!r}{' avec consigne' if hint else ''}")
+    return {"ok": True, "id": aid}
+
+
+def ask_tick():
+    """Les réponses demandées partent sans clic (filtre et limites de guardd ensuite), hors mode automatique aussi.
+    Une réponse signalée ou bloquée attend toujours Alix."""
+    done = []
+    for d in drafts():
+        if d["kind"] != "asked" or d["status"] != "pending" or d["flag"] or d["blocked"] or not d["text"]:
+            continue
+        age = _age_s(d["ts"])
+        if age is None or age > ASK_SEND_MAX_AGE_S:
+            continue
+        try:
+            rec = send_draft(load_draft(d["id"]), "auto_sent")
+            actions.audit(f"chat agent {d['id']} envoyée (réponse demandée) -> opchat {rec['opchat_id']}")
+            done.append(d["id"])
+        except HTTPException as e:
+            actions.audit(f"chat agent {d['id']} non envoyée (réponse demandée) : {e.detail}")
+    return done
+
+
 async def auto_loop():
     while True:
         try:
+            await asyncio.to_thread(ask_tick)
             if auto_on():
                 await asyncio.to_thread(auto_tick)
         except Exception as e:  # noqa: BLE001  la boucle ne doit jamais s'arrêter

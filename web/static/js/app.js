@@ -178,13 +178,17 @@ function renderEvents() {
   const msgs = state.events.filter(e => e.type === "CHAT");
   for (const e of msgs.slice(-300).reverse()) {
     const d = e.data || {};
-    chat.appendChild(h("li", { class: "chat" }, h("span", { class: "t", text: hhmmss(e.ts) }),
+    const li = h("li", { class: "chat" }, h("span", { class: "t", text: hhmmss(e.ts) }),
       h("span", { class: "k", text: String(d.from ?? d.name ?? "?"), title: String(d.from ?? d.name ?? "") }),
-      h("span", { class: "v", text: String(d.text ?? d.message ?? "") })));
+      h("span", { class: "v", text: String(d.text ?? d.message ?? "") }));
+    const extra = state.chatAsk ? state.chatAsk(e) : null;     // « Répondre » (module de l'agent de chat)
+    if (extra) li.appendChild(extra);
+    chat.appendChild(li);
   }
   if (!msgs.length) chat.appendChild(h("li", { class: "empty", text: "Aucun message lu dans le chat pour l'instant." }));
 }
 $("evfilter").addEventListener("input", renderEvents);
+state.renderChat = renderEvents;
 
 function renderLog() {
   const box = $("logbox");

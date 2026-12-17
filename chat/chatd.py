@@ -77,6 +77,12 @@ ANSWERED_S = 10 * 60         # un message identique du même joueur dans ce dél
 CATCHUP_MAX_AGE_S = 30 * 60  # rattrapage : messages adressés sans réponse de moins de 30 min
 CATCHUP_MAX = 3              # au plus 3 messages de rattrapage (un par joueur)
 CATCHUP_GAP_S = 30           # espacés d'au moins 30 s
+ASK_DIR = ENV("CHAT_ASK_DIR", "/chat_ctx/requests")   # demandes « Répondre » de l'interface (deepvale-web seul)
+ASK_MSG_MAX_AGE_S = 30 * 60  # on ne répond pas sur demande à un message de plus de 30 min
+ASK_FILE_MAX_AGE_S = 10 * 60 # une demande plus vieille est ignorée (redémarrage, panne)
+ASK_WAIT_S = 5 * 60          # attente maximale d'une place dans les limites de rythme
+HINT_MAX = 100
+ASK_ID = re.compile(r"^ask-\d{8}T\d{6}-[0-9a-f]{6}$")
 PRIORITY = {"reply": 4, "catchup": 3, "event": 3, "greet": 2, "announce": 1, "ambient": 1}
 BOT_MAX_EXCHANGES = 5        # échanges d'affilée avec un autre bot, puis silence
 BOT_SILENCE_S = 15 * 60
@@ -313,6 +319,8 @@ def parse_output(raw):
         text = text.split(":", 1)[1].strip()        # « PSEUDO: texte » -> texte
     if re.fullmatch(r"RIEN[.!]?", text, re.I) or not text:
         return None, flag, None
+    if re.match(r"^REFUS\s*:", text, re.I):
+        return None, flag, "refus"                     # refus motivé (demande de l'opérateur) : jamais envoyé
     if len(lines) > 1:
         return text, flag, "multiline"
     return text, flag, check_text(text)
@@ -369,6 +377,9 @@ class Agent:
         self.catchup = deque()            # rattrapage : [{"player", "texts", "ts"}]
         self.catchup_done = {}            # message rattrapé -> heure (jamais deux fois)
         self.last_catchup = 0.0
+        self.seen_msgs = deque(maxlen=500)   # messages lus (vérification des demandes « Répondre »)
+        self.asks = deque()               # demandes en attente
+        self.asks_done = {}               # id de demande -> heure (traitée une seule fois)
         self.events_ready = False
         self.started = clock()
         self.last_skip = None
@@ -413,6 +424,8 @@ class Agent:
             self.answered = {k: v for k, v in (st.get("answered") or {}).items()
                              if isinstance(v, (int, float)) and now - v < ANSWERED_S}
             self.manual_times = deque(t for t in st.get("manual_times", []) if now - t < 3600)
+            self.asks_done = {k: v for k, v in (st.get("asks_done") or {}).items()
+                              if isinstance(v, (int, float)) and now - v < 86400}
             self.catchup_done = {k: v for k, v in (st.get("catchup_done") or {}).items()
                                  if isinstance(v, (int, float)) and now - v < 2 * CATCHUP_MAX_AGE_S}
         except (OSError, ValueError, TypeError):
@@ -445,7 +458,8 @@ class Agent:
               "greet_p": GREET_P, "seen_events": list(self.seen_events),
               "answered": self.answered, "manual_times": list(self.manual_times),
               "catchup_done": self.catchup_done, "catchup_pending": [c["player"] for c in self.catchup],
-              "manual_1h": len(self.manual_times)}
+              "manual_1h": len(self.manual_times), "pseudo": PSEUDO, "asks_done": self.asks_done,
+              "asks_pending": [a["id"] for a in self.asks]}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
     # --- décision : qui parle, faut-il un message ?
@@ -481,6 +495,7 @@ class Agent:
     def feed(self, m):
         """Un nouveau message du chat."""
         now = self.clock()
+        self.seen_msgs.append(m)
         if m.get("sent") or is_self(m["from"]):
             self._own(m, now)
             return
@@ -642,6 +657,155 @@ class Agent:
         return e
 
     # --- conversation et mémoire
+    # ------------------------------------------------------------------ « Répondre » demandé par l'interface
+    def poll_asks(self):
+        """Demandes écrites par deepvale-web dans chat_ctx/requests/ (dossier en lecture seule ici, écrit par lui
+        seul). Champs vérifiés ; le message visé doit être dans ce que l'agent a lu lui-même."""
+        try:
+            names = sorted(os.listdir(ASK_DIR))
+        except OSError:
+            return
+        queued = {a["id"] for a in self.asks}
+        now = self.clock()
+        for n in names:
+            aid = n[:-5] if n.endswith(".json") else ""
+            if not ASK_ID.match(aid) or aid in self.asks_done or aid in queued:
+                continue
+            self.asks_done[aid] = now
+            try:
+                with open(os.path.join(ASK_DIR, n), encoding="utf-8") as f:
+                    r = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if not isinstance(r, dict) or now - _ts(r.get("asked_at")) > ASK_FILE_MAX_AGE_S:
+                continue                                   # illisible ou trop vieille : ignorée
+            hint = r.get("hint") if isinstance(r.get("hint"), str) else ""
+            hint = " ".join("".join(ch for ch in hint if ch.isprintable()).split())[:HINT_MAX]
+            fields = [r.get(k) for k in ("ts", "from", "text")]
+            if not all(isinstance(x, str) and x for x in fields) or len(r["from"]) > 40 or len(r["text"]) > 300:
+                self._ask_result({"id": aid, "m": {"ts": "", "from": "", "text": ""}, "hint": hint}, now,
+                                 blocked="demande invalide", refusal="champs manquants ou trop longs")
+                continue
+            self.asks.append({"id": aid, "m": {"ts": r["ts"], "from": r["from"], "text": r["text"]},
+                              "hint": hint, "seen": now})
+            log(f"demande de réponse {aid} pour {r['from']!r}{' avec consigne' if hint else ''}")
+        self.save()
+
+    def _find(self, m):
+        t = _ts(m["ts"])
+        n = memory.norm(m["text"])
+        for x in reversed(self.seen_msgs):
+            if exact_name(x.get("from", ""), m["from"]) and memory.norm(x.get("text", "")) == n \
+                    and abs(_ts(x.get("ts")) - t) <= 30:
+                return x
+        return None
+
+    def _ask_result(self, a, now, text="", blocked=None, refusal=None, flag=None, info=None, raw=None, m=None):
+        """Résultat d'une demande : toujours un brouillon (visible dans l'interface), envoyé seulement s'il n'est
+        ni bloqué ni signalé."""
+        m = m or a["m"]
+        did = time.strftime("%Y%m%dT%H%M%S", time.localtime(now)) + "-" + os.urandom(3).hex()
+        draft = {"id": did, "ts": now_iso(now), "kind": "asked", "ask_id": a["id"],
+                 "reply_to": {k: m.get(k, "") for k in ("ts", "from", "text")}, "text": text or "",
+                 "flag": flag, "blocked": blocked, "refusal": (refusal or "")[:200] or None,
+                 "hint": a.get("hint") or None, "other_bot": bool(self.is_bot(m.get("from", ""))),
+                 "bot_kind": None, "model": (info or {}).get("model"), "cut": False}
+        write_json_atomic(os.path.join(OUT, "drafts", f"{did}.json"), draft)
+        append_log(os.path.join(OUT, "agent.log"), {"ts": now_iso(now), "kind": "asked", "reply_to": m,
+                                                    "hint": a.get("hint"), "raw": str(raw or "")[:500],
+                                                    "text": text, "flag": flag, "blocked": blocked,
+                                                    "refusal": refusal, **(info or {})})
+        log(f"réponse demandée {a['id']} -> {did}{' bloquée: ' + blocked if blocked else ''}")
+        return draft
+
+    def step_asked(self):
+        """La demande en tête de file, dès que l'intervalle de 20 s et le quota horaire le permettent.
+        Les autres règles de silence ne s'appliquent pas : c'est l'opérateur qui demande."""
+        a = self.asks[0]
+        now = self.clock()
+        if now - a["seen"] > ASK_WAIT_S:
+            self.asks.popleft()
+            self.save()
+            return self._ask_result(a, now, blocked="limites", refusal="pas de place dans les limites de rythme "
+                                    "(1 message / 20 s, 30 / h) en 5 min")
+        if self.allowed("asked"):
+            return None
+        self.asks.popleft()
+        m = self._find(a["m"])
+        if m is None:
+            return self._ask_result(a, now, blocked="introuvable", refusal="message absent du chat lu par l'agent")
+        if is_self(m["from"]) or m.get("sent") or m.get("system"):
+            return self._ask_result(a, now, blocked="pas un joueur", refusal="message du bot ou annonce du jeu", m=m)
+        if now - _ts(m["ts"]) > ASK_MSG_MAX_AGE_S:
+            return self._ask_result(a, now, blocked="trop vieux", refusal="message de plus de 30 min", m=m)
+        try:
+            persona = open(PERSONA, encoding="utf-8").read(20_000)
+        except OSError:
+            return self._ask_result(a, now, blocked="persona", refusal="PERSONA.md illisible", m=m)
+        target = m["from"]
+        bot = self.is_bot(target)
+        recent = list(self.seen_msgs)
+        i = next((k for k, x in enumerate(recent) if x is m), len(recent))
+        history = [x for x in recent[max(0, i - 10):i + 5] if x is not m]
+        system = prompt.system_prompt(persona)
+        bot_kind = ("claude" if bot in CLAUDE_BOTS else "rival") if bot else None
+        kw = dict(stats=load_stats(), memory=self.memory_context(target), kind="asked", target_name=target,
+                  claude_bots=CLAUDE_BOTS, hint=a["hint"])
+        args = (PSEUDO, history, m, bot_kind, 1, BOT_MAX_EXCHANGES)
+        self.answered[self.msg_key(m)] = now
+        g = self._generate(system, args, kw)
+        if g is None:
+            return None if self.disabled else self._ask_result(a, now, blocked="échec", m=m,
+                                                               refusal="échec de l'appel au modèle")
+        raw, info, text, flag, blocked, cut_from = g
+        if text is None and blocked != "refus" and not flag and len(self.calls) < MAX_CALLS_PER_HOUR:
+            g = self._generate(system, args, kw, insist=True)          # RIEN n'est pas permis : redemandé une fois
+            if g is not None:
+                raw, info, text, flag, blocked, cut_from = g
+        hn = memory.norm(a["hint"])
+        if text and not blocked and len(hn) >= 12 and hn in memory.norm(text) and len(self.calls) < MAX_CALLS_PER_HOUR:
+            g = self._generate(system, args, kw, hint_copied=text)
+            if g is not None:
+                raw, info, text, flag, blocked, cut_from = g
+            if text and not blocked and hn in memory.norm(text):
+                blocked = "consigne recopiée"
+        previous = self.players.jokes(target)
+        if text and not blocked and previous and memory.repeats(text, previous):
+            g = self._generate(system, args, kw, retry=text) if len(self.calls) < MAX_CALLS_PER_HOUR else None
+            if g is not None:
+                raw, info, text, flag, blocked, cut_from = g
+            if text and not blocked and memory.repeats(text, previous):
+                blocked = "repeat"
+        if text and not blocked and not mentions(text, target):
+            text2 = f"{target} {text}"
+            text, blocked = (text2, check_text(text2)) if len(text2) <= MAX_LEN else (text, "no_pseudo")
+        refusal = None
+        if text is None:
+            lines = [s.strip() for s in str(raw).splitlines() if s.strip()]
+            r = re.match(r"^REFUS\s*:\s*(.*)$", lines[0], re.I) if lines else None
+            if r:
+                blocked, refusal = "ligne rouge", (check_text(r.group(1)) and "raison non affichable") or r.group(1)
+            else:
+                blocked, refusal = "rien", "le modèle a répondu RIEN deux fois, sans raison"
+        info = dict(info, **({"cut_from": cut_from} if cut_from else {}))
+        self.last_call = {"ts": now_iso(now), "to": target, "kind": "asked",
+                          "result": "bloqué" if blocked else "proposé", "ms": info.get("ms")}
+        draft = self._ask_result(a, now, text=text or "", blocked=blocked, refusal=refusal, flag=flag, info=info,
+                                 raw=raw, m=m)
+        draft["cut"] = bool(cut_from)
+        write_json_atomic(os.path.join(OUT, "drafts", f"{draft['id']}.json"), draft)
+        if text and not blocked:
+            self.proposals.append(now)
+            self.own_times.append(now)
+            self.awaiting_player = True
+            self.replied[target.upper()] = now
+            self._conv_join(target, now)
+            self.players.said(target, text, sent=False, ts=now_iso(now))
+            self.players.save()
+            self.outbox.append((now, text, target))
+        self.save()
+        return draft
+
     def _remember(self, m, now):
         self.history.append(m)
         self.recent.append((now, m))
@@ -777,11 +941,11 @@ class Agent:
                 return "ambient_limit"
             if self.ambient_calls and now - self.ambient_calls[-1] < AMBIENT_GAP_S:
                 return "ambient_gap"
-        if kind not in ("greet", "catchup") and self.own_times and not self.player_times:
+        if kind not in ("greet", "catchup", "asked") and self.own_times and not self.player_times:
             return "alone"                       # il est le seul à parler depuis 10 min : il se tait
-        if kind not in ("event", "greet", "catchup") and self.awaiting_player:
+        if kind not in ("event", "greet", "catchup", "asked") and self.awaiting_player:
             return "no_player_since"             # jamais deux messages d'affilée sans qu'un joueur parle
-        if target and kind not in ("reply", "catchup") and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
+        if target and kind not in ("reply", "catchup", "asked") and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
             return "unanswered"                  # déjà vanné 2 fois sans réponse : on le laisse tranquille
         return None
 
@@ -790,6 +954,8 @@ class Agent:
 
     def step(self):
         """Traite l'occasion de parler en attente si les règles le permettent. Renvoie le brouillon écrit, ou None."""
+        if self.asks and not self.disabled:
+            return self.step_asked()                   # une demande de l'opérateur passe avant tout le reste
         if not self.pending and self.catchup and not self.disabled and \
                 self.clock() - self.last_catchup >= CATCHUP_GAP_S:
             c = self.catchup.popleft()
@@ -981,6 +1147,7 @@ def main():
     for m in recent[-HISTORY:]:
         agent.history.append(m)         # contexte seulement : ni réponse, ni mémoire
     agent.plan_catchup(recent)          # messages adressés restés sans réponse (moins de 30 min)
+    agent.seen_msgs.extend(recent)         # pour vérifier les demandes « Répondre »
     log(f"démarré : modèle {MODEL}, entrée {tail.path}, autres bots {OTHER_BOTS} (faux pote : {CLAUDE_BOTS}), "
         f"mémoire : {len(agent.players.data)} joueur(s), {len(agent.notes.notes)} note(s)")
     agent.poll_events()                 # événements déjà là : vus, pas fêtés
@@ -992,6 +1159,7 @@ def main():
         if time.time() - last_events > 5:
             agent.poll_events()
             last_events = time.time()
+        agent.poll_asks()
         agent.step()
         agent.memory_tick()
         t = time.time()

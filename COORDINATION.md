@@ -348,3 +348,11 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   parler »). Les messages tapés à la main relus au redémarrage sont aussi reconnus. Rattrapage au démarrage : les
   messages adressés (pseudo cité ou suite directe d'une réponse) restés sans réponse depuis moins de 30 min, un par
   joueur, 3 au plus, espacés de 30 s, jamais deux fois. deepvale-chat et deepvale-web recréés.
+- 2026-12-17 10:45 (session chat) **« Répondre » sur demande.** Onglet Chat du jeu : bouton « Répondre » sur chaque
+  message de joueur de moins de 30 min, avec une consigne facultative (100 caractères, lue seulement par l'agent).
+  deepvale-web vérifie le message dans events.log et dépose la demande dans chat_ctx/requests/ (écrit par web seul,
+  lecture seule pour l'agent). L'agent revérifie le message dans ce qu'il a lu lui-même. RIEN n'est pas permis ;
+  un refus motivé (ligne rouge) est affiché avec sa raison. La réponse part seule par opchat, même hors mode
+  automatique (filtre de guardd, 80 caractères, 1 / 20 s, 30 / h ; attente de 5 min au plus). Une réponse signalée
+  attend Alix. Aussi : l'agent répond presque toujours quand on le cite (vanne aux menaces, blague sans aucune
+  info sur l'opérateur ou le serveur).

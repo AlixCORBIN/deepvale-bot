@@ -146,3 +146,45 @@ def test_tirages_de_bienvenue(chat):
          "outcome": "proposé"}]
     d = j["drafts"][0]
     assert d["kind"] == "greet" and d["draw"] == {"roll": 0.12, "p": 0.2}
+
+
+def _chat_event(client, frm, text, age=60):
+    from app import actions
+    ts = now_iso(-age)
+    p = actions.CTX["bridge"] / "events.log"
+    with open(p, "a") as f:
+        f.write(json.dumps({"ts": ts, "type": "CHAT", "data": {"from": frm, "text": text}}) + "\n")
+    return {"ts": ts, "from": frm, "text": text}
+
+
+def test_repondre_sur_demande(chat, tmp_path, monkeypatch):
+    from app import chatctx
+    monkeypatch.setattr(chatctx, "CTX", tmp_path / "ctx")
+    (tmp_path / "ctx").mkdir()
+    st = json.loads((chat.out / "state.json").read_text())
+    st["pseudo"] = "MON_BOT"
+    (chat.out / "state.json").write_text(json.dumps(st))
+    m = _chat_event(chat, "JOUEUR", "j'ai perdu")
+    h = H(chat)
+    body = dict(m, hint="vanne-le sur sa défaite")
+    assert chat.post("/api/chat/ask", json=body).status_code == 403              # même porte que opchat
+    r = chat.post("/api/chat/ask", json=body, headers=h)
+    assert r.status_code == 200
+    req = json.loads((tmp_path / "ctx" / "requests" / f"{r.json()['id']}.json").read_text())
+    assert req["from"] == "JOUEUR" and req["hint"] == "vanne-le sur sa défaite" and req["asked_at"]
+    # contrôles
+    assert chat.post("/api/chat/ask", json=dict(m, text="inventé"), headers=h).status_code == 404
+    assert chat.post("/api/chat/ask", json=dict(m, hint="x" * 101), headers=h).status_code == 422
+    old = _chat_event(chat, "JOUEUR", "vieux", age=31 * 60)
+    assert chat.post("/api/chat/ask", json=old, headers=h).status_code == 422
+    mine = _chat_event(chat, "mon_bot", "moi")
+    assert chat.post("/api/chat/ask", json=mine, headers=h).status_code == 422
+    # la réponse produite part sans clic, même hors mode automatique ; une réponse bloquée ou signalée reste
+    chat.draft("20261217T104000-aaaaaa", text="JOUEUR t'as perdu frr", kind="asked", hint="vanne-le")
+    chat.draft("20261217T104001-bbbbbb", text="", kind="asked", blocked="ligne rouge", refusal="raison")
+    chat.draft("20261217T104002-cccccc", text="signalé", kind="asked", flag="signal")
+    assert chat.ca.ask_tick() == ["20261217T104000-aaaaaa"]
+    assert opchat_texts(chat) == ["JOUEUR t'as perdu frr"]
+    assert chat.ca.ask_tick() == []
+    d = {x["id"]: x for x in chat.get("/api/chat/agent").json()["drafts"]}
+    assert d["20261217T104001-bbbbbb"]["refusal"] == "raison" and d["20261217T104000-aaaaaa"]["hint"] == "vanne-le"

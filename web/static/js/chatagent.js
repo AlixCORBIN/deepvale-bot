@@ -5,7 +5,9 @@ import { h, btn, clear, hhmmss, ago } from "./dom.js";
 let c = null;
 let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null, draws = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
-const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage" };
+const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage", asked: "Sur demande" };
+const ASK_MAX_AGE_S = 30 * 60;
+const asks = new Map();             // formulaires « Répondre » ouverts, gardés entre deux rendus du fil
 const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
 const SEND_MAX_AGE_S = 300;
 
@@ -48,12 +50,13 @@ function draftEl(d, writable) {
   if (d.cut) tags.push(h("span", { class: "da-tag", text: "Coupée à 80" }));
   if (d.other_bot) tags.push(h("span", { class: "da-tag", text: d.bot_kind === "claude" ? "Autre bot Claude" : "Autre bot" }));
   if (d.blocked) tags.push(h("span", { class: "da-mono-sm", text: `motif : ${d.blocked}` }));
+  if (d.hint) tags.push(h("span", { class: "da-mono-sm", text: `consigne : ${d.hint}` }));
   if (d.error) tags.push(h("span", { class: "da-mono-sm", text: d.error }));
   const rt = d.reply_to || {};
   const el = h("article", { class: "draft" + (d.flag ? " draft--signal" : "") + (st === "pending" ? "" : " draft--done") },
     h("p", { class: "draft__to da-mono-sm" },
       h("span", { text: `${hhmmss(rt.ts)}  ` }), h("strong", { text: rt.from || "jeu" }), h("span", { text: ` : ${rt.text || ""}` })),
-    h("p", { class: "draft__text", text: d.text || "(aucune réponse proposée)" }),
+    h("p", { class: "draft__text", text: d.text || (d.refusal ? `Pas de réponse : ${d.refusal}` : "(aucune réponse proposée)") }),
     h("div", { class: "row-actions" }, ...tags, h("span", { class: "da-mono-sm draft__when", text: `proposée à ${hhmmss(d.ts)}` })));
   if (st === "pending" && !d.blocked && d.text) {
     const send = btn("Envoyer", "send", { cls: "da-btn--primary" });
@@ -209,8 +212,59 @@ async function setAuto(on) {
   } finally { autoInput.disabled = false; }
 }
 
+function askKey(e) {
+  const d = e.data || {};
+  return `${e.ts}|${d.from}|${d.text}`;
+}
+
+async function sendAsk(e, form) {
+  const d = e.data || {};
+  const [input, go, cancel] = [form.querySelector("input"), ...form.querySelectorAll("button")];
+  go.disabled = cancel.disabled = input.disabled = true;
+  try {
+    await c.api("/api/chat/ask", { ts: e.ts, from: d.from, text: d.text, hint: input.value.trim() });
+    c.toast("Demande transmise à l'agent. Sa réponse part seule (filtre et limites du jeu), voir « Sur demande » plus haut.");
+    asks.delete(askKey(e));
+    c.state.renderChat && c.state.renderChat();
+  } catch (err) {
+    c.toast(err.message, { error: true });
+    go.disabled = cancel.disabled = input.disabled = false;
+  }
+}
+
+function askForm(e) {
+  const id = "ask-" + Math.random().toString(36).slice(2, 9);
+  const input = h("input", { type: "text", id, maxlength: "100", class: "da-input da-input--sm ask__hint", autocomplete: "off",
+    placeholder: "vanne-le sur sa défaite" });
+  const go = btn("Générer et envoyer", "send", { cls: "da-btn--primary" });
+  const cancel = btn("Annuler", null);
+  const form = h("form", { class: "ask" },
+    h("label", { for: id, class: "da-mono-sm", text: "Consigne pour l'agent (facultative, jamais montrée aux joueurs)" }),
+    input, h("div", { class: "row-actions" }, go, cancel));
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); sendAsk(e, form); });
+  go.addEventListener("click", () => sendAsk(e, form));
+  cancel.addEventListener("click", () => { asks.delete(askKey(e)); c.state.renderChat && c.state.renderChat(); });
+  setTimeout(() => input.focus(), 0);
+  return form;
+}
+
+/* Bouton « Répondre » à côté d'un message du chat de moins de 30 min (ni annonce du jeu, ni message du bot). */
+function chatAsk(e) {
+  const d = e.data || {};
+  const me = (c.state.chatagent && c.state.chatagent.agent && c.state.chatagent.agent.pseudo) || "";
+  const age = ageS(e.ts);
+  if (!d.from || d.system || age === null || age > ASK_MAX_AGE_S || (me && String(d.from).toUpperCase() === me.toUpperCase())) return null;
+  const key = askKey(e);
+  if (asks.has(key)) return asks.get(key);
+  const b = btn("Répondre", "chat", { cls: "ask__btn", title: "Demander une réponse à l'agent de chat" });
+  b.addEventListener("click", () => { asks.set(key, askForm(e)); c.state.renderChat && c.state.renderChat(); });
+  return b;
+}
+
 export function init(ctx) {
   c = ctx;
+  c.state.chatAsk = chatAsk;
+  c.state.renderChat && c.state.renderChat();
   const panel = document.querySelector('[data-panel="chat"]');
   autoInput = h("input", { type: "checkbox", id: "chatauto" });
   autoInput.addEventListener("change", () => setAuto(autoInput.checked));
