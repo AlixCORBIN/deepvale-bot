@@ -572,6 +572,8 @@ class Bot:
                 event("QUEST_START", field=a[0], n=int(a[1]))
                 self.unpause()
                 self.set_state("IDLE")
+            elif op == "talk" and a == ["flint"]:
+                self.talk_npc(a[0])
             elif op == "quest_stop" and not a:
                 if self.quest:
                     event("QUEST_ABORT", reason="quest_stop", **{k: self.quest[k] for k in ("field", "n", "done")})
@@ -588,6 +590,29 @@ class Bot:
             raise
         except Exception as e:
             event("CMD_INVALID", line=line[:60], reason=type(e).__name__)
+
+    def talk_npc(self, npc):
+        """Va parler à un PNJ (rendre une quête, en prendre une) : E plusieurs fois, captures, gain mesuré.
+        Flint : au point d'apparition, trajet TO_FLINT (mesuré le 2026-12-16)."""
+        d = "/data/screenshots/npc"
+        os.makedirs(d, exist_ok=True)
+        before = self.read_money(self.grab())
+        self.go_home(f"PNJ {npc}")
+        for dx, dy in quests.TO_FLINT:
+            nav.goto(dx, dy, log=lambda m: None)
+        time.sleep(0.6)
+        stamp = time.strftime("%H%M%S")
+        cv2.imwrite(f"{d}/{stamp}_{npc}_0.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        for i in range(1, 5):
+            inp.press("e")
+            time.sleep(1.6)
+            cv2.imwrite(f"{d}/{stamp}_{npc}_{i}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+        inp.press("Escape")
+        time.sleep(1.5)
+        after = self.read_money(self.grab())
+        delta = (after - before) if (before is not None and after is not None) else None
+        event("NPC_TALK", npc=npc, money_before=before, money_after=after, delta=delta, snaps=f"npc/{stamp}_{npc}_*.jpg")
+        self.set_state("IDLE")
 
     # ------------------------------------------------------------ écrans hors jeu
     def handle_menus(self, img):
