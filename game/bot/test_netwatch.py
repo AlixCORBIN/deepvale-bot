@@ -32,6 +32,6 @@ def test_dedup_par_id_et_compteurs(tmp_path):
 
 
 def test_masquage_des_champs_sensibles():
-    r = netwatch.redact({"t": "hello", "token": "abc", "user": {"Password": "x", "name": "n"}, "sessionId": 3})
-    assert r["token"] == "<masqué>" and r["sessionId"] == "<masqué>"
+    r = netwatch.redact({"t": "hello", "cid": "c1", "token": "abc", "user": {"Password": "x", "name": "n"}, "sessionId": 3})
+    assert r["token"] == r["sessionId"] == r["cid"] == "<masqué>"
     assert r["user"]["Password"] == "<masqué>" and r["user"]["name"] == "n"

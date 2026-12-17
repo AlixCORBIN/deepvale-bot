@@ -20,7 +20,7 @@ try:
 except ImportError:          # image plus ancienne : lecture réseau désactivée, l'OCR du chat continue
     websocket = None
 
-SECRET_KEYS = re.compile(r"pass|pwd|token|auth|session|secret|cookie|mail|key", re.I)
+SECRET_KEYS = re.compile(r"pass|pwd|token|auth|session|secret|cookie|mail|key|^cid$|^sid$", re.I)
 
 
 def redact(obj, depth=0):
