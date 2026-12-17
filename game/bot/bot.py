@@ -954,7 +954,7 @@ class Bot:
                 return True
             if conf >= 0.9 and pct > pct_seen:
                 pct_seen, moves = pct, 0
-            if moves >= 3:
+            if moves >= 3 and self.mine_color != "emerald_dim":
                 # Mesuré le 2026-12-17 : quand le trajet finit hors du champ (gué, rebord au-dessus du Quartz Ring),
                 # le bot enchaînait 7 déplacements pendant ~2 min. Après 3 sans progrès, on rend la main (échec).
                 log("minage abandonné : 3 déplacements sans progrès du sac (hors du champ ?)")
@@ -985,9 +985,11 @@ class Bot:
             if not targets and self.mine_color == "emerald_dim":
                 # Émeraudes éparses : marcher vers la plus proche visible dans le champ plutôt qu'au hasard.
                 far = vision.dense_only(img, vision.crystal_targets(img, self.mine_color, radius=420), self.dense_color)
-                if far:
+                if far and moves < 3:
                     x, y = far[0]
+                    log(f"émeraude hors de portée : marche ({x - vision.CHAR[0]:+d},{y - vision.CHAR[1]:+d})")
                     nav.goto(x - vision.CHAR[0], y - vision.CHAR[1], tol=20, max_steps=4, log=lambda m: None)
+                    moves += 1
                     continue
             if not targets:
                 no_target += 1
