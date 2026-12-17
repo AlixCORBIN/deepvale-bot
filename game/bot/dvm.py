@@ -131,6 +131,7 @@ class Supervisor:
         self.t_learned = time.time()
         self.quest_wait, self.quest_retry = None, {}
         self.settings = {}
+        self.t_replan, self.manual_field_until = 0.0, 0.0
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
@@ -236,6 +237,7 @@ class Supervisor:
             self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)
             self._save()
         if op == "dvm_set" and args[0] == "field":
+            self.manual_field_until = time.time() + 1800
             self.field = parse_value("field", args[1:])
             self._save()
         r = self.cdp.eval(expr)
@@ -310,6 +312,7 @@ class Supervisor:
         ready = [q for q in ready if isinstance(q, str) and IDENT.match(q) and now >= self.quest_retry.get(q, 0)]
         if not ready:
             self.quest_wait = None
+            self.replan(now)
             return
         if self.quest_wait is None:
             self.quest_wait = {"ids": ready, "trips": st.get("trips") or 0, "t": now}
@@ -320,6 +323,23 @@ class Supervisor:
         if not (after_sale and st.get("phase") in ("farm", "voyage")) and now - self.quest_wait["t"] < 900:
             return
         self.turn_in(ready)
+
+    def replan(self, now):
+        """Toutes les 10 min : si le champ qui fait avancer les quêtes a changé (objectif atteint), y aller.
+        Pas dans les 30 min qui suivent un « dvm_set field » manuel (expérience, récolte de matériaux)."""
+        if now - self.t_replan < 600 or now < self.manual_field_until:
+            return
+        self.t_replan = now
+        try:
+            plan = json.loads(self.cdp.eval("window.DVM.questPlan()") or "{}")
+        except Exception:
+            return
+        f = plan.get("field")
+        if f in FIELDS and f != self.field:
+            self.cdp.eval(build("dvm_set", ["field"] + f.split()))
+            self.field = f
+            self._save()
+            self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"), why="replan")
 
     def turn_in(self, ids):
         field0 = self.field

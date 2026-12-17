@@ -61,6 +61,7 @@ def status(**kw):
 def test_fail_when_no_gain_for_5_min(monkeypatch):
     sup, evs, _ = make([status(), "[]", status(), "[]"])
     sup.active = True
+    sup.t_replan = time.time()
     sup.poll()
     sup.t_status = 0
     sup.t_progress -= dvm.NO_GAIN_S + 1
@@ -124,3 +125,18 @@ def test_quete_id_invalide_ignoree():
     sup.active = True
     sup.quest_check({"trips": 0})
     assert evs == []
+
+
+def test_replan_change_de_champ_si_objectif_atteint():
+    sup, evs, _ = make(['{"field": "Emerald Terrace", "quest": "FULL SPECTRUM", "goal": {}, "p": 0}', "ok"])
+    sup.active, sup.field = True, "Quartz Ring"
+    sup.replan(1000.0)
+    assert sup.field == "Emerald Terrace" and [k for k, _ in evs] == ["QUEST_FIELD"]
+    assert 'window.DVM["field"] = "Emerald Terrace"' in sup.cdp.calls[-1]
+
+
+def test_replan_respecte_un_choix_manuel():
+    sup, evs, _ = make(['{"field": "Emerald Terrace"}'])
+    sup.field, sup.manual_field_until = "Amethyst Isle", 2000.0
+    sup.replan(1000.0)
+    assert sup.field == "Amethyst Isle" and evs == []
