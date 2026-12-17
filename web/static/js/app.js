@@ -9,7 +9,7 @@ export const state = {
   detections: null, frameV: null, frameAt: null, csrf: null, selectedRun: null,
 };
 const $ = id => document.getElementById(id);
-const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [], chatagent: [] };
+const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [], chatagent: [], missions: [] };
 export const on = (k, f) => hooks[k].push(f);
 const fire = (k, ...a) => hooks[k].forEach(f => f(...a));
 
@@ -286,6 +286,7 @@ function connect() {
   es.addEventListener("flags", J(d => { state.flags = d; renderBrainFacts(); fire("flags"); }));
   es.addEventListener("thread", J(d => { state.thread = d; fire("thread"); }));
   es.addEventListener("chatagent", J(d => { state.chatagent = d; fire("chatagent"); }));
+  es.addEventListener("missions", J(d => { state.missions = d; fire("missions"); }));
   es.addEventListener("brain", J(d => {
     state.brain = d; renderBrainFacts(); fire("brain");
     if (currentTab() === "brain") renderBrain();
@@ -329,6 +330,8 @@ if (location.protocol === "https:") {
   a.prepend(ic("external"));
   a.hidden = false;
 }
+
+import("./missions.js").then(m => m.init({ state, on, $ })).catch(() => { /* onglet Missions absent */ });
 
 /* Étapes suivantes (commandes, messages) : modules facultatifs. */
 import("./controls.js").then(m => m.init({ state, on, showTab, $ })).catch(() => { /* lecture seule */ });

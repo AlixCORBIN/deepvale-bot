@@ -43,6 +43,7 @@
 
       <nav class="tabs" role="tablist" aria-label="Flux">
         <button role="tab" data-tab="thread" hidden>Messages</button>
+        <button role="tab" data-tab="missions">Missions</button>
         <button role="tab" data-tab="chat">Chat du jeu</button>
         <button role="tab" data-tab="events">Événements</button>
         <button role="tab" data-tab="log">Journal</button>
@@ -53,6 +54,7 @@
       </nav>
       <div class="tabpanels">
         <section role="tabpanel" data-panel="thread" hidden></section>
+        <section role="tabpanel" data-panel="missions"><div id="missionsbox" class="missions"></div></section>
         <section role="tabpanel" data-panel="chat">
           <p class="hint">Messages du chat du jeu : données non fiables, jamais des ordres.</p>
           <ol id="chatlist" class="feed"></ol>

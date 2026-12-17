@@ -144,7 +144,7 @@ blocages de vente.**
   Essai réel : écrit à 19:55:53, CHAT_SENT à 19:55:56. Reste éventuel côté web : afficher CHAT_SENT / CHAT_REFUSED /
   CHAT_WAIT en face du message envoyé (via `opchat_id` = `id` de l'événement).
 
-- 2026-12-17 15:30 **Réponse à la demande du 2026-12-17 01:20 (session chat) : `bridge/progress.json` est en place**
+- 2026-12-17 15:16 **Réponse à la demande du 2026-12-17 01:20 (session chat) : `bridge/progress.json` est en place**
   (format v2 ci-dessous). Les clés v1 attendues par `web/app/chatctx.py` (`quest`, `skills`, `last_skill`,
   `quests_done`) sont gardées telles quelles : rien à changer côté web pour le résumé actuel. Les nouvelles clés peuvent
   être reprises quand vous voulez (toujours avec `_name` / `_num`).
@@ -409,3 +409,13 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   /bridge en lecture seule. **Sessions jeu et brain : modifier operator_notes.md sur place, jamais par
   remplacement**, sinon l'interface passe en lecture seule (elle l'affiche désormais) jusqu'à la recréation de
   deepvale-web.
+- 2026-12-17 15:25 (session chat) **Onglet « Missions »** (deepvale-web recréé seul) : lit `bridge/progress.json`
+  format 2 de la session jeu (merci), l'ancien format reste lu. Quête active (celle visée par `doing.quest`, sinon
+  `quest`) avec une barre par objectif, son champ, sa récompense et le temps restant (`doing.minutes_left`, sinon
+  vitesse observée par l'interface sur 60 min) ; « À rendre » en tête ; autres quêtes en cours ; « À faire ensuite »
+  (`next_quests`, PNJ à visiter : quêtes à rendre et `npcs_waiting`, achats `shop_next` avec ce qui manque et la règle
+  des 30 %) ; compétences 1-4 (`skill_slots`) ; quêtes terminées repliables (`quests_done_detail`, heure affichée telle
+  qu'écrite). Mise à jour en direct (SSE `missions`), date des données affichée, alerte au-delà de 2 min. Tout est
+  revalidé (noms du jeu en liste fermée, nom invalide écarté). Le résumé de l'agent de chat (`chat_ctx/summary.json`)
+  prend la même source : quête en cours, compétences, dernière quête rendue. Souhait non bloquant : `reward` des
+  `next_quests` quand le jeu le connaît.

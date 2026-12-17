@@ -17,6 +17,7 @@ import re
 import time
 from datetime import datetime
 from pathlib import Path
+from . import missions
 
 CTX = Path(os.environ.get("CHAT_CTX_DIR", "/chat_ctx"))
 NAME = re.compile(r"^[A-Z0-9][A-Z0-9 '\-]{0,39}$")
@@ -153,18 +154,17 @@ def build(bridge: Path):
         out["routine"] = {"field": _name(q.get("field")), "bags_done": _num(q.get("done"), 0, 1000),
                           "bags_total": _num(q.get("n"), 0, 1000)}
     pr = _read_json(bridge / "progress.json") or {}
-    gq = pr.get("quest") if isinstance(pr.get("quest"), dict) else None
-    if gq and _name(gq.get("name")):
-        out["quest"] = {"name": _name(gq.get("name")), "giver": _name(gq.get("giver")),
-                        "done": _num(gq.get("done"), 0, 10**6), "goal": _num(gq.get("goal"), 0, 10**6)}
-    skills = pr.get("skills") if isinstance(pr.get("skills"), list) else []
-    skills = [s for s in (_name(x) for x in skills[:20]) if s]
+    mi = missions.normalize(pr) if pr else {}       # mêmes données, même validation que l'onglet Missions
+    q = mi.get("active") or (mi.get("ready") or [None])[0]
+    if q:
+        out["quest"] = {"name": q["title"], "giver": q["npc"], "done": _num(q["done"], 0, 10**6),
+                        "goal": _num(q["goal"], 0, 10**6)}
+    skills = [s["name"] for s in mi.get("skills") or []]
     if skills:
         out["skills"] = skills
     if _name(pr.get("last_skill")):
         out["last_skill"] = _name(pr.get("last_skill"))
-    done = pr.get("quests_done") if isinstance(pr.get("quests_done"), list) else []
-    done = [s for s in (_name(x) for x in done[-30:]) if s]
+    done = [d["title"] for d in reversed(mi.get("done") or [])]
     if done:
         out["quests_done"] = len(done)
         out["last_quest_done"] = done[-1]
