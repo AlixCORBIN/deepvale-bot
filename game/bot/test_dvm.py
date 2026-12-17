@@ -151,5 +151,6 @@ def test_trajet_bloque_nouvel_essai_depuis_la_maison(monkeypatch):
     sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")
     assert started == ["Emerald Terrace"] and [k for k, _ in evs] == ["DVM_RETRY"]
     assert any("tp(28.1, 9.1)" in c for c in sup.cdp.calls)
-    sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")       # deuxième fois en 10 min : échec
-    assert [k for k, _ in evs][-1] == "DVM_FAIL"
+    sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")       # deuxième fois en 10 min : repli
+    assert [k for k, _ in evs][-1] == "DVM_FIELD_BLOCKED" and started[-1] == "Quartz Ring"
+    assert "Emerald Terrace" in sup.bad_fields

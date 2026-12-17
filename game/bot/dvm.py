@@ -21,6 +21,7 @@ except ImportError:          # tests hors conteneur
     websocket = None
 
 JS_VERSION = "ac-7"   # doit égaler D.version dans guard/dvm/dvm.js
+FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
@@ -133,6 +134,7 @@ class Supervisor:
         self.settings = {}
         self.t_replan, self.manual_field_until = 0.0, 0.0
         self.retry_t = 0.0
+        self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué)
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
@@ -240,6 +242,21 @@ class Supervisor:
                 return
             except Exception as e:
                 why = f"{why} ; nouvel essai raté : {e}"
+        elif "chemin" in why and self.field and self.field != FALLBACK_FIELD:
+            # Deuxième trajet bloqué en 10 min : ce champ est écarté 2 h, DVM se rabat sur un champ sûr.
+            bad = self.field
+            self.bad_fields[bad] = time.time() + 7200
+            try:
+                self.cdp.eval("(window.DVM.stop(), 'ok')")
+                time.sleep(2)
+                self.go_home()
+                self.active = False
+                self.manual_field_until = time.time() + 1800
+                self.start(FALLBACK_FIELD)
+                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160])
+                return
+            except Exception as e:
+                why = f"{why} ; repli raté : {e}"
         self.stop(reason="échec")
         self.event("DVM_FAIL", why=why, log=tail)
         self.log(f"DVM_FAIL : {why}")
@@ -356,6 +373,8 @@ class Supervisor:
         except Exception:
             return
         f = plan.get("field")
+        if self.bad_fields.get(f, 0) > now:
+            return
         if f in FIELDS and f != self.field:
             self.cdp.eval(build("dvm_set", ["field"] + f.split()))
             self.field = f
