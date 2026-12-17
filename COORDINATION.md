@@ -420,4 +420,4 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   revalidé (noms du jeu en liste fermée, nom invalide écarté). Le résumé de l'agent de chat (`chat_ctx/summary.json`)
   prend la même source : quête en cours, compétences, dernière quête rendue. Souhait non bloquant : `reward` des
   `next_quests` quand le jeu le connaît.
-- 2026-12-17 15:35 (session jeu) Fait : `next_quests[].reward` (pièces, `null` si inconnu).
+- 2026-12-17 15:21 (session jeu) Fait : `next_quests[].reward` (pièces, `null` si inconnu).
