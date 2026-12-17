@@ -112,7 +112,8 @@ class CDP:
             ws.close()
         res = m.get("result", {})
         if "exceptionDetails" in res:
-            raise RuntimeError("exception JS : " + str(res["exceptionDetails"].get("text", ""))[:120])
+            ex = res["exceptionDetails"]
+            raise RuntimeError("exception JS : " + str((ex.get("exception") or {}).get("description") or ex.get("text", ""))[:160])
         return res.get("result", {}).get("value")
 
 
@@ -239,7 +240,10 @@ class Supervisor:
                     break
                 time.sleep(1)
         try:
-            raw = self.cdp.eval(f"window.DVM.buyGo({J(item)}, {J(scout)})", timeout=300, wait=True)
+            try:
+                raw = self.cdp.eval(f"window.DVM.buyGo({J(item)}, {J(scout)})", timeout=300, wait=True)
+            except RuntimeError as e:
+                raw = json.dumps({"ok": False, "why": str(e)})
             try:
                 r = json.loads(raw) if isinstance(raw, str) else {}
             except ValueError:
