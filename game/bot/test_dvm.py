@@ -270,3 +270,37 @@ def test_quete_impossible_ne_suspend_pas_le_mode_argent():
     sup.replan(1000.0)
     assert sup.money_hold is None and sup.field == "Quartz Cavern"
     assert not any("questValueAll" in c for c in sup.cdp.calls)
+
+
+# ---- objectif ROOT GATE puis SACRED GATE (gate_check) ----
+
+def _gate_sup(replies):
+    sup, evs, _ = make(replies)
+    sup.active = True
+    bought = []
+    sup.buy = lambda k: (bought.append(k), "ok")[1]
+    return sup, evs, bought
+
+
+def test_porte_achetee_quand_le_budget_le_permet():
+    sup, evs, bought = _gate_sup([None])
+    sup.gate_check(json.loads(status(bag=5)), time.time() + 400)
+    assert bought == ["plug"] and evs[-1][0] == "GATE_BUY"
+
+
+def test_porte_ouverte_passe_a_la_suivante_et_refus_attend():
+    sup, evs, bought = _gate_sup(["déjà ouvert", "plus de 30 % de l'argent (600000 / 900000)"])
+    sup.gate_check(json.loads(status(bag=5)), time.time() + 400)
+    assert bought == [] and not evs
+    assert any('"mount"' in c for c in sup.cdp.calls)
+
+
+def test_porte_pas_pendant_un_trajet_plein_ni_trop_souvent():
+    sup, evs, bought = _gate_sup([None, None])
+    t = time.time() + 400
+    sup.gate_check(json.loads(status(bag=290)), t)          # sac plein : on attend la vente
+    sup.gate_check(json.loads(status(phase="vente", bag=5)), t)
+    assert not sup.cdp.calls
+    sup.gate_check(json.loads(status(bag=5)), t)
+    sup.gate_check(json.loads(status(bag=5)), t + 10)        # moins de 5 min après : rien
+    assert bought == ["plug"]

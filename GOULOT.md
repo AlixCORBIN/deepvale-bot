@@ -31,7 +31,12 @@ Le modèle prévoyait 55-58.000 (réel = 93 % du modèle).
 **Décision** : WICKER BASKET acheté (BUY_OK 21:01:34, 141.955 -> 121.955, sac 850 -> 2.550). Le mode argent a choisi
 ensuite les Hot Spring Rocks.
 
-**Gain mesuré ensuite** : à compléter à l'analyse suivante (1 h de mode argent avec le WICKER BASKET).
+**Gain mesuré ensuite (22:10)** : 21:01:34 -> 22:08:47, 121.955 -> 183.559 pièces, sans quête remise ni dépense en
+pièces (potions faites avec des matières) : **~55.000 pièces/h**, contre ~52.000 avant : **+6 %**, loin des +25 % du
+modèle. Cause : la vente. Un tour fait ~2.500 cristaux en ~150 s, dont ~48 s de vente (convoyeur 9) et des détours
+pour les matières des potions (Bamboo Grove pour RESIN). Remboursement du panier : ~6-7 h au lieu de 1,5 h.
+Prochain goulot : la vente (niveau de convoyeur) ; à chiffrer avant tout autre achat, en gardant la priorité au ROOT
+GATE (objectif d'Alix, achat seul si remboursé en moins d'une heure).
 
 ## 2026-12-17 16:00 : Quartz Ring, STONE PICKAXE, sac 850 (BUCKET), convoyeur niv. 8, GLOVES
 

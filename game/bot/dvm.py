@@ -20,7 +20,8 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-14"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-15"   # doit égaler D.version dans guard/dvm/dvm.js
+GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -160,6 +161,7 @@ class Supervisor:
         self.money = False              # mode argent voulu (dvm_money on), gardé dans dvm_active.json
         self.money_hold = None          # quête qui suspend le mode argent (rapporte plus) : {"quest", "field"}
         self.drops_seen = 0
+        self.t_gate = time.time()          # dernier essai d'ouverture d'une porte payante (objectif ROOT GATE)
         self.blocked = None             # raison du blocage (cristaux retirés par le serveur) : le bot se met en pause
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
@@ -475,7 +477,33 @@ class Supervisor:
         self.shop_check(st)
         if self.active:
             self.quest_check(st)
+        if self.active and self.status is st:
+            self.gate_check(st, now)
         return st
+
+    # ------------------------------------------------------------ objectif : portes payantes
+    def gate_check(self, st, now):
+        """Objectif d'Alix (17/12) : ROOT GATE (zone 4) dès que le budget le permet, puis SACRED GATE (zone 5).
+        Toutes les 5 min, juste après une vente : si DVM.buyCheck accepte (réserve, 30 % par achat, 30 % par heure),
+        ouverture par dvm_buy (marche jusqu'à la grille, E, OPEN). Après un échec : 30 min d'attente."""
+        if now - self.t_gate < 300 or st.get("phase") not in ("farm", "voyage"):
+            return
+        if (st.get("bag") or 0) > 0.15 * (st.get("bagCap") or 1):
+            return
+        self.t_gate = now
+        for k in GATE_GOALS:
+            try:
+                why = self.cdp.eval(f"window.DVM && window.DVM.buyCheck ? window.DVM.buyCheck({json.dumps(k)}) : 'DVM absent'")
+            except Exception:
+                return
+            if why == "déjà ouvert":
+                continue
+            if why is None:
+                self.event("GATE_BUY", id=k)
+                r = self.buy(k)
+                if r != "ok":
+                    self.t_gate = now + 1500
+            return
 
     # ------------------------------------------------------------ quêtes automatiques
     def quest_check(self, st):

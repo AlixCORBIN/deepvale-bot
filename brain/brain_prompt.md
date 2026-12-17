@@ -89,6 +89,12 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   boutique non gérée, matériaux manquants, plus de 30 % de l'argent, ou réserve de 2.000 pièces entamée. Résultat
   dans events.log : `BUY_OK` (avant / après : argent, taille du sac, outil, tenue) ou `BUY_FAIL` (raison).
   `dvm_scout <id>` fait le même trajet sans acheter (repère le présentoir, `BUY_SCOUT`).
+  **Portes payantes** : `dvm_buy plug` (ROOT GATE, 120.000, volcan) et `dvm_buy mount` (SACRED GATE, 600.000) :
+  marche jusqu'à la grille, E, OPEN ; mêmes contrôles de budget. **Objectif prioritaire d'Alix (17/12 22:05) :
+  économiser pour le ROOT GATE ; il passe avant tous les autres achats sauf ceux remboursés en moins d'une heure.**
+  Le superviseur l'achète seul dès que le budget le permet (`GATE_BUY`). Après `BUY_OK plug` : cartographie de la
+  zone 4, `dvm_fields` / `dvm_money_preview` (le mode argent doit choisir un champ du volcan), mesure 1 h du gain réel
+  (GOULOT.md), puis objectif SACRED GATE. Détails : `CLAUDE.md`, section « OBJECTIF PRIORITAIRE ».
   **Règle d'Alix (2026-12-17) : si tu identifies un achat rentable (routine « goulot », `CLAUDE.md`), tu l'exécutes
   toi-même avec `dvm_buy` ; tu ne demandes pas à Alix.** Puis tu mesures le gain réel (GOULOT.md).
 - **DVM v2 (ac-10, 2026-12-17)** : `dvm_money on|off` (mode argent : équipement, charms, potions et champ choisis
