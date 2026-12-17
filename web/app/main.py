@@ -366,7 +366,7 @@ async def stream_gen(request: Request):
             elif k == "brain":
                 yield sse("brain", brain_summary())
             elif k == "docs":
-                yield sse("docs", {"suivi": v[0], "claude": v[1], "notes": v[2]})
+                yield sse("docs", {"suivi": v[0], "claude": v[1], "notes": None if v[2] is None else str(v[2])})
             elif k == "chatagent":
                 yield sse("chatagent", chatagent.agent_state())
         new_ev = ev_tail.new()

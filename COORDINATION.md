@@ -356,3 +356,10 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   automatique (filtre de guardd, 80 caractères, 1 / 20 s, 30 / h ; attente de 5 min au plus). Une réponse signalée
   attend Alix. Aussi : l'agent répond presque toujours quand on le cite (vanne aux menaces, blague sans aucune
   info sur l'opérateur ou le serveur).
+- 2026-12-17 11:00 (session chat) **Notes opérateur non enregistrées : corrigé.** Cause : la date de modification
+  (nanosecondes, 19 chiffres) perdait ses derniers chiffres dans le navigateur, d'où un 409 à chaque enregistrement.
+  Elle circule maintenant en texte. Deuxième piège vu à 10:53:55 : operator_notes.md remplacé sur l'hôte (fichier
+  temporaire puis renommage) -> le montage en écriture du fichier disparaît dans deepvale-web, qui ne voit plus que
+  /bridge en lecture seule. **Sessions jeu et brain : modifier operator_notes.md sur place, jamais par
+  remplacement**, sinon l'interface passe en lecture seule (elle l'affiche désormais) jusqu'à la recréation de
+  deepvale-web.

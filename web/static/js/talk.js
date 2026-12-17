@@ -118,7 +118,7 @@ function buildNotes(panel) {
       const j = await (await fetch("/api/notes")).json();
       if (j.error) throw new Error(j.error);
       ta.value = j.text; notesMtime = j.mtime; notesDirty = false;
-      meta.textContent = `Lu à ${hhmmss(Date.now())}`;
+      meta.textContent = j.writable ? `Lu à ${hhmmss(Date.now())}` : `Lecture seule : ${j.readonly_reason || "raison inconnue"}`;
       save.disabled = ta.disabled = !j.writable;
     } catch (e) { meta.textContent = `Lecture impossible : ${e.message}`; save.disabled = true; }
   };
@@ -129,14 +129,17 @@ function buildNotes(panel) {
       notesMtime = j.mtime; notesDirty = false;
       meta.textContent = `Enregistré à ${hhmmss(Date.now())}`;
       c.toast("Notes enregistrées.");
-    } catch (e) { c.toast(e.message, { error: true }); } finally { save.disabled = false; }
+    } catch (e) {
+      meta.textContent = `Non enregistré : ${e.message}`;     // l'erreur reste affichée à côté du bouton
+      c.toast(e.message, { error: true });
+    } finally { save.disabled = false; }
   });
   reload.addEventListener("click", load);
   panel.append(
     h("p", { class: "hint", text: "operator_notes.md : seule source de consignes du superviseur en plus de son prompt. Autorisations (dons, échanges, serveur 2) à écrire ici." }),
     h("div", { class: "composer composer--wide" }, ta, h("div", { class: "row-actions" }, save, reload, meta)));
   load();
-  c.on("docs", d => { if (d.notes !== notesMtime && !notesDirty) load(); });
+  c.on("docs", d => { if (String(d.notes) !== String(notesMtime) && !notesDirty) load(); });
 }
 
 export function init(ctx) {

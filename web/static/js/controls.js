@@ -20,7 +20,8 @@ export async function api(path, body, method = "POST") {
   try { j = await r.json(); } catch (e) { /* corps vide */ }
   if (!r.ok) {
     if (r.status === 403) csrf = null;
-    const msg = typeof j.error === "string" ? j.error : Array.isArray(j.detail) ? "Requête invalide." : `Erreur ${r.status}.`;
+    const msg = typeof j.error === "string" ? j.error : typeof j.detail === "string" ? j.detail
+      : Array.isArray(j.detail) ? "Requête invalide." : `Erreur ${r.status}.`;
     throw new Error(msg);
   }
   return j;

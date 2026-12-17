@@ -197,7 +197,9 @@ class Message(BaseModel):
 
 class Notes(BaseModel):
     text: str = Field(max_length=NOTES_MAX + 1000)
-    base_mtime: int | None = None
+    # Date de modification en nanosecondes, transmise en TEXTE : un entier de 19 chiffres perd ses derniers
+    # chiffres dans un nombre JavaScript (précision de 2^53), d'où un conflit (409) à chaque enregistrement.
+    base_mtime: str | int | None = Field(None, union_mode="left_to_right")
 
 
 @router.post("/api/messages")
@@ -229,12 +231,29 @@ def _notes_path():
     return CTX["bridge"] / "operator_notes.md"
 
 
+def _notes_readonly_reason(p):
+    """Pourquoi operator_notes.md n'est pas modifiable ici. Cas vu le 2026-12-17 : le fichier remplacé sur l'hôte
+    (écriture dans un fichier temporaire puis renommage) fait disparaître son montage en écriture dans ce conteneur ;
+    on voit alors la copie de /bridge, en lecture seule."""
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8") as f:
+            mounted = any(line.split()[4] == str(p) for line in f if len(line.split()) > 4)
+    except OSError:
+        mounted = True
+    if not mounted:
+        return ("le fichier a été remplacé sur l'hôte et son montage en écriture a disparu : recréer deepvale-web "
+                "(et l'éditer sur place à l'avenir)")
+    return "fichier en lecture seule pour l'interface (montage ou droits)"
+
+
 @router.get("/api/notes")
 def notes_get():
     p = _notes_path()
     try:
+        w = os.access(p, os.W_OK)
         return {"text": p.read_text(encoding="utf-8", errors="replace")[:NOTES_MAX * 2],
-                "mtime": p.stat().st_mtime_ns, "writable": os.access(p, os.W_OK)}
+                "mtime": str(p.stat().st_mtime_ns), "writable": w,
+                "readonly_reason": None if w else _notes_readonly_reason(p)}
     except OSError:
         raise HTTPException(404, "operator_notes.md absent.")
 
@@ -252,7 +271,7 @@ def notes_put(n: Notes):
         with open(p, "r+", encoding="utf-8") as f:   # sur place : le fichier est monté seul
             fcntl.flock(f, fcntl.LOCK_EX)
             try:
-                if n.base_mtime is not None and os.fstat(f.fileno()).st_mtime_ns != n.base_mtime:
+                if n.base_mtime is not None and str(os.fstat(f.fileno()).st_mtime_ns) != str(n.base_mtime):
                     raise HTTPException(409, "Les notes ont changé depuis l'ouverture. Recharger puis refaire la modification.")
                 f.seek(0)
                 f.write(text if text.endswith("\n") or not text else text + "\n")
@@ -260,8 +279,8 @@ def notes_put(n: Notes):
                 f.flush()
             finally:
                 fcntl.flock(f, fcntl.LOCK_UN)
-        mt = p.stat().st_mtime_ns
+        mt = str(p.stat().st_mtime_ns)
     except OSError:
-        raise HTTPException(503, "operator_notes.md n'est pas accessible en écriture.")
+        raise HTTPException(503, f"operator_notes.md n'est pas accessible en écriture : {_notes_readonly_reason(p)}.")
     audit(f"operator_notes.md enregistré ({len(text)} caractères)")
     return {"ok": True, "mtime": mt}

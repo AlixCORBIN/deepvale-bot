@@ -82,3 +82,31 @@ def test_notes(client):
     assert p.read_text() == "# Notes\nDon autorisé : non\n" and p.stat().st_ino == ino
     r = client.put("/api/notes", json={"text": "x", "base_mtime": g["mtime"]}, headers=h)
     assert r.status_code == 409
+
+
+def test_notes_mtime_en_texte(client):
+    """Bug du 2026-12-17 : la date en nanosecondes (19 chiffres) arrondie par JavaScript -> 409 à chaque fois."""
+    import os
+    h = H(client)
+    p = client.bridge / "operator_notes.md"
+    os.utime(p, ns=(1797420499725157630, 1797420499725157630))   # valeur réelle, non représentable en double
+    g = client.get("/api/notes").json()
+    assert g["mtime"] == "1797420499725157630" and isinstance(g["mtime"], str)
+    assert int(float(g["mtime"])) != int(g["mtime"])                # ce que faisait le navigateur
+    texte = "# Notes\nswordtrooper est le compte d'Alix. Dons : non.\nAccents é à ç, tiret — et « guillemets ».\n"
+    r = client.put("/api/notes", json={"text": texte, "base_mtime": g["mtime"]}, headers=h)
+    assert r.status_code == 200 and isinstance(r.json()["mtime"], str)
+    assert p.read_text() == texte
+    # deuxième enregistrement avec la date renvoyée : pas de conflit
+    r = client.put("/api/notes", json={"text": texte + "suite\n", "base_mtime": r.json()["mtime"]}, headers=h)
+    assert r.status_code == 200
+    # vrai conflit : message lisible (detail) affiché par l'interface
+    r = client.put("/api/notes", json={"text": "x", "base_mtime": g["mtime"]}, headers=h)
+    assert r.status_code == 409 and "ont changé" in r.json()["error"]
+
+
+def test_notes_lecture_seule_explique(client, monkeypatch):
+    import os
+    monkeypatch.setattr(os, "access", lambda p, m: False)
+    j = client.get("/api/notes").json()
+    assert j["writable"] is False and j["readonly_reason"]
