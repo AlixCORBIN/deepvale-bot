@@ -142,6 +142,8 @@ class Supervisor:
             d = json.load(open(self.flag))
             self.active, self.field = bool(d.get("active")), d.get("field")
             self.settings = {k: v for k, v in (d.get("settings") or {}).items() if isinstance(v, list)}
+            self.bad_fields = {k: float(v) for k, v in (d.get("bad_fields") or {}).items()
+                               if k in FIELDS and isinstance(v, (int, float))}
         except (OSError, ValueError):
             pass
 
@@ -149,6 +151,7 @@ class Supervisor:
         tmp = self.flag + ".tmp"
         with open(tmp, "w") as f:
             json.dump({"active": self.active, "field": self.field, "settings": self.settings,
+                       "bad_fields": {k: v for k, v in self.bad_fields.items() if v > time.time()},
                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
         os.replace(tmp, self.flag)
 
@@ -248,6 +251,7 @@ class Supervisor:
             # Deuxième trajet bloqué en 10 min : ce champ est écarté 2 h, DVM se rabat sur un champ sûr.
             bad = self.field
             self.bad_fields[bad] = time.time() + 7200
+            self._save()
             try:
                 self.cdp.eval("(window.DVM.stop(), 'ok')")
                 time.sleep(2)
