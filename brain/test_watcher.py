@@ -102,9 +102,29 @@ def test_session_active_bloque_le_pilotage(tmp_path, monkeypatch):
     x.step()
     assert runs == [("critique", True, ["LOGIN_REQUIRED"])]   # critique en observation seulement
     assert len(x.pending) == 2
-    old = time.time() - 21 * 60
-    os.utime(hb, (old, old))                             # battement arrêté depuis 21 min : relève
+    old = time.time() - 31 * 60
+    os.utime(hb, (old, old))                             # battement arrêté depuis 31 min : relève
     x.last_run_t = time.time() - 200
     x.first_pending = time.time() - 11
     x.step()
     assert runs[-1][1] is False and sorted(runs[-1][2]) == ["NEW_ITEM", "STUCK"]
+
+
+def test_ordre_alix_pilotage_meme_session_active(tmp_path, monkeypatch):
+    x, b = make(tmp_path, monkeypatch)
+    (b / "control").mkdir()
+    hb = b / "control" / "session_heartbeat"
+    monkeypatch.setattr(w, "HEARTBEAT", str(hb))
+    hb.write_text("x")
+    seen = []
+    def fake_run(cls, batch, observe=False):
+        seen.append((observe, os.path.exists(b / "control" / "operator_override"),
+                     json.loads((b / "control" / "operator_override").read_text())["order"]))
+        return True
+    monkeypatch.setattr(x, "run", fake_run)
+    x.last_run_t = time.time() - 200
+    x.add({"type": "OPERATOR_MESSAGE", "data": {"id": "a1", "text": "va voir le leaderboard"}})
+    x.first_pending -= 11
+    x.step()
+    assert seen == [(False, True, "va voir le leaderboard")]          # pilotage, verrou posé pendant le réveil
+    assert not (b / "control" / "operator_override").exists()         # retiré après

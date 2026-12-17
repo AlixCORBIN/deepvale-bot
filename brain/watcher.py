@@ -88,6 +88,27 @@ def classify(ev):
     return None
 
 
+def override_path():
+    return os.path.join(BRIDGE, "control", "operator_override")
+
+
+def write_override(ops):
+    d = {"ts": now_iso(), "ids": [ev["data"].get("id") for ev in ops],
+         "order": " | ".join(str(ev["data"].get("text", ""))[:300] for ev in ops)}
+    path = override_path()
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8") as f:
+        json.dump(d, f, ensure_ascii=False)
+    os.replace(path + ".tmp", path)
+
+
+def clear_override():
+    try:
+        os.remove(override_path())
+    except OSError:
+        pass
+
+
 def session_active():
     """Une session Claude interactive pilote le bot (battement de cœur de moins de 20 min) : le brain ne doit
     envoyer aucune commande ; il peut seulement observer et noter (relais du 2026-12-17)."""
@@ -282,6 +303,13 @@ class Watcher:
                           "lis, puis note ce que tu vois avec journal.sh (et réponds à Alix dans outbox/ s'il y a un "
                           "message). Les commandes sont d'ailleurs refusées dans ce mode."]
         ops = [ev for _, _, ev in batch if ev.get("type") == "OPERATOR_MESSAGE"]
+        if ops:
+            lines += ["", "ORDRE D'ALIX : il passe avant tout. Tu es en mode pilotage même si une session interactive est "
+                          "active (bridge/control/operator_override est posé pendant ton réveil : la session n'envoie rien "
+                          "au bot). Exécute l'ordre avec tes commandes (send_cmd.sh), dans les limites habituelles (pas de "
+                          "chat direct, pas de dépense hors règles, pas d'action irréversible inconnue), vérifie le "
+                          "résultat, puis réponds dans bridge/outbox/ : ce que tu as fait et le résultat, ou pourquoi tu ne "
+                          "peux pas et qui peut le faire."]
         for ev in ops:
             d = ev["data"]
             lines += ["", f"MESSAGE D'ALIX (canal de confiance, id {d['id']}) :", "<<<", d["text"], ">>>",
@@ -427,7 +455,17 @@ class Watcher:
             batch = list(self.pending)
             self.pending, self.first_pending = [], None
         self.history.append((time.time(), count_as))
-        success = self.run(cls, batch, observe)
+        ops = [ev for _, _, ev in batch if ev.get("type") == "OPERATOR_MESSAGE"]
+        if ops:
+            # Règle d'Alix (2026-12-17 11:10) : ses ordres passent avant tout. Pilotage même si la session interactive
+            # est active ; operator_override signale à la session de ne rien envoyer au bot pendant l'exécution.
+            observe = False
+            write_override(ops)
+        try:
+            success = self.run(cls, batch, observe)
+        finally:
+            if ops:
+                clear_override()
         if success:
             self.finish_inbox()
         else:                             # message d'Alix non traité : il sera relu au prochain essai

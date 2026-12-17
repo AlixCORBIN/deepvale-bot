@@ -643,6 +643,13 @@ class Bot:
                 self.quest = None
                 self.save_quest()
                 self.set_state("IDLE")
+            elif op == "board" and not a:
+                # Panneau TOP MINERS (Homestead) : capture dans bridge/board.jpg, lisible par le brain (Read).
+                inp.release_all()
+                def _snap(path):
+                    cv2.imwrite(path, self.grab())
+                r = self.dvm.board(_snap, os.path.join(BRIDGE, "board.jpg"))
+                log(f"board : {r}")
             elif op.startswith("dvm_"):
                 # Liste blanche (dvm.build) : expressions fixes, arguments validés ; jamais de JS libre.
                 if op == "dvm_start":

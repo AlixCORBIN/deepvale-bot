@@ -76,6 +76,12 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
    <erreur> ») au lieu de prétendre l'avoir déposée.
 
 ## Commandes du bot (`send_cmd.sh`)
+- **Ordres d'Alix (règle du 2026-12-17 11:10)** : un message de l'inbox te réveille tout de suite en mode pilotage, même
+  si une session interactive est active. Pendant ton réveil, le watcher pose `bridge/control/operator_override` (heure,
+  ordre) : la session n'envoie alors rien au bot et ne contredit pas l'ordre. Exécute l'ordre (commandes du bot, DVM,
+  déplacements, `board`…) dans les limites habituelles, vérifie le résultat, réponds dans `bridge/outbox/`.
+- `board` : le bot marche jusqu'au panneau TOP MINERS de la Homestead, l'ouvre, et enregistre `bridge/board.jpg`
+  (événement `BOARD_SNAP`) ; lis l'image avec Read. DVM est arrêté pendant ce temps puis relancé seul.
 - `pause`, `resume`, `reload` (relance le processus du bot après une modification du code) ;
   ne jamais lever une pause voulue par Alix : `bridge/STOP` ou `bridge/control/STOP` présents, ou pause
   « commande pause » qui n'est pas la tienne (voir le journal). Une pause `PAUSED` de raison `brain_test` est un test

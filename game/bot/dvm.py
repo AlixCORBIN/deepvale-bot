@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-4"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-5"   # doit égaler D.version dans guard/dvm/dvm.js
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
@@ -150,9 +150,8 @@ class Supervisor:
             raise RuntimeError("injection sans effet")
         self.log("DVM injecté depuis guard/dvm/dvm.js")
 
-    def start(self, field):
-        if self.cdp.eval("typeof window.__mine") != "object":
-            raise RuntimeError("window.__mine absent")
+    def ensure(self):
+        """DVM présent et à la bonne version dans la page ; sinon arrêter l'ancienne boucle et réinjecter."""
         if self.cdp.eval("window.DVM && window.DVM.version || ''") != JS_VERSION:
             # Ancienne version (ou absente) : arrêter sa boucle avant de réinjecter, sinon deux boucles tourneraient.
             self.cdp.eval("(window.DVM && window.DVM.on && window.DVM.stop && window.DVM.stop(), 'ok')")
@@ -164,6 +163,11 @@ class Supervisor:
                 raise RuntimeError("l'ancienne boucle DVM ne s'arrête pas")
             time.sleep(2)
             self.inject()
+
+    def start(self, field):
+        if self.cdp.eval("typeof window.__mine") != "object":
+            raise RuntimeError("window.__mine absent")
+        self.ensure()
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
                       f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.start(), 'ok')")
@@ -172,6 +176,27 @@ class Supervisor:
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
         self.event("DVM_START", field=field)
+
+    def board(self, grab, save_path):
+        """Panneau TOP MINERS : DVM marche jusqu'au panneau et l'ouvre (E), capture, fermeture, reprise de DVM."""
+        was, field = self.active, self.field
+        if was:
+            self.cdp.eval("(window.DVM.stop(), 'ok')")
+            for _ in range(90):
+                if self.cdp.eval("window.DVM.phase === 'idle'") is True:
+                    break
+                time.sleep(1)
+        self.ensure()
+        r = self.cdp.eval("window.DVM.boardGo()", timeout=120, wait=True)
+        if r == "ok":
+            time.sleep(0.8)
+            grab(save_path)
+            self.cdp.eval("window.DVM.boardClose()")
+        self.event("BOARD_SNAP", ok=r == "ok", path="bridge/board.jpg" if r == "ok" else None, why=None if r == "ok" else r)
+        if was:
+            self.active = False
+            self.start(field or "Quartz Ring")
+        return r
 
     def stop(self, reason="dvm_stop"):
         self.save_learned()
