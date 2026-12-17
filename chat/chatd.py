@@ -490,7 +490,7 @@ class Agent:
         label = " ".join(str(e.get("label") or "").split())[:120]
         if not label:
             return None
-        m = {"ts": str(e.get("ts") or now_iso(now))[:25], "from": "", "text": f"(jeu) {label}", "system": True}
+        m = {"ts": str(e.get("ts") or now_iso(now))[:25], "from": "", "text": label, "system": True}
         self._candidate("event", m, now, label=label)
         return e
 

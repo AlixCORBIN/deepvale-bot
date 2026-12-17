@@ -49,7 +49,7 @@ function draftEl(d, writable) {
   const rt = d.reply_to || {};
   const el = h("article", { class: "draft" + (d.flag ? " draft--signal" : "") + (st === "pending" ? "" : " draft--done") },
     h("p", { class: "draft__to da-mono-sm" },
-      h("span", { text: `${hhmmss(rt.ts)}  ` }), h("strong", { text: rt.from || "?" }), h("span", { text: ` : ${rt.text || ""}` })),
+      h("span", { text: `${hhmmss(rt.ts)}  ` }), h("strong", { text: rt.from || "jeu" }), h("span", { text: ` : ${rt.text || ""}` })),
     h("p", { class: "draft__text", text: d.text || "(aucune réponse proposée)" }),
     h("div", { class: "row-actions" }, ...tags, h("span", { class: "da-mono-sm draft__when", text: `proposée à ${hhmmss(d.ts)}` })));
   if (st === "pending" && !d.blocked && d.text) {
