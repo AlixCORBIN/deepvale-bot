@@ -183,6 +183,8 @@ class NetState:
         self.mats = {}            # nid -> {id, k, by, at}
         self.mats_taken = {}      # joueur -> nombre de ramassages vus
         self.tiles_seen = 0
+        self.tiles_by = {}        # joueur -> nombre de trames tiles (le serveur renvoie-t-il les nôtres ?)
+        self.own_tiles = None     # dernières cases minées par nous : {"t", "keys", "center"} = position exacte
         self.events = []          # derniers ev (k, id, joueur)
         self.self_st = 0          # st reçus pour notre propre id (le serveur renvoie-t-il notre état ?)
         self.lock = threading.Lock()
@@ -240,6 +242,15 @@ class NetState:
                     self._mlog("pickup", dict(gone, nid=m.get("nid"), taker=by))
             elif t == "tiles":
                 self.tiles_seen += 1
+                pid = m.get("id")
+                self.tiles_by[pid] = self.tiles_by.get(pid, 0) + 1
+                if pid == self.you and self.you is not None:
+                    keys = [h[0] for h in m.get("h") or [] if h and isinstance(h[0], str)]
+                    xz = [tuple(int(v) for v in k.split(",")) for k in keys if k.count(",") == 1]
+                    if xz:
+                        self.own_tiles = {"t": time.strftime("%H:%M:%S"), "keys": keys[:12],
+                                          "center": [round(sum(a for a, _ in xz) / len(xz), 1),
+                                                     round(sum(b for _, b in xz) / len(xz), 1)]}
             elif t == "ev":
                 e = m.get("e") or {}
                 self.events = (self.events + [[time.strftime("%H:%M:%S"), m.get("id"), e.get("k"), e.get("id")]])[-30:]
@@ -265,4 +276,5 @@ class NetState:
                     "players": {str(k): v for k, v in self.players.items() if k != self.you},
                     "ground_mats": mats, "ground_list": list(self.mats.values())[:60],
                     "mats_taken_by": {str(k): v for k, v in self.mats_taken.items()},
-                    "tiles_msgs": self.tiles_seen, "recent_ev": self.events[-15:]}
+                    "tiles_msgs": self.tiles_seen, "recent_ev": self.events[-15:],
+                    "tiles_by": {str(k): v for k, v in self.tiles_by.items()}, "own_tiles": self.own_tiles}
