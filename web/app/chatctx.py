@@ -6,7 +6,8 @@ d'hôte, de version, de CPU, de réseau), aucun pseudo d'autre joueur.
 
 Sources (lecture seule) : bridge/status.json (argent, état, cycles), bridge/events.log (argent au début du jour,
 et `events` : les derniers exploits de moins de 30 min, en libellés fabriqués ici à partir de champs validés :
-série de sacs finie, quête rendue avec sa récompense, quête finie, déblocage, compétence, objet),
+quête rendue avec sa récompense, déblocage, nouvelle compétence, objet rare ; pas les séries de sacs ni les
+matériaux courants),
 et, s'il existe, bridge/progress.json, écrit côté jeu (quête du jeu en cours, compétences) ; voir COORDINATION.md.
 """
 import asyncio
@@ -24,7 +25,11 @@ STATES = {"MINE": "mine", "GO_FIELD": "va au champ", "GO_SELL": "va vendre", "SE
 PLACES = {"champ_amethyste": "champ d'améthyste", "quartz": "Quartz Ring", "emerald": "Emerald Terrace",
           "prism": "Prism Plateau", "homestead": "homestead", "vente": "plateforme de vente",
           "hotspring": "Hot Spring Rocks"}
-EVENT_TYPES = ("QUEST_DONE", "NPC_TALK", "ANNOUNCE", "UNLOCK", "NEW_SKILL", "NEW_ITEM")
+EVENT_TYPES = ("NPC_TALK", "UNLOCK", "NEW_SKILL", "NEW_ITEM")
+# Le jeu n'indique pas la rareté : un objet nouveau compte comme rare sauf s'il est un matériau ou un objet courant.
+COMMON_ITEMS = re.compile(r"\b(WOOD|LOGS?|SAND|FEATHERS?|LEAF|LEAVES|BERR(Y|IES)|SILK|ORBS?|TWINE|PLANKS?|GLUE|"
+                          r"VIAL|TONIC|QUARTZ|AMETHYSTS?|EMERALDS?|CRYSTALS?|CLAY|PYRITE|RESIN|COINS?|STRAW|THREAD|"
+                          r"SPOOLS?)\b")
 EVENTS_MAX_AGE_S = 1800
 EVENTS_MAX = 5
 
@@ -70,16 +75,11 @@ def _game_text(v):
 
 
 def event_label(t, d):
-    if t == "QUEST_DONE":
-        n, place = _num(d.get("n"), 1, 1000), PLACES.get(str(d.get("field")))
-        return f"série de {n} sacs terminée" + (f" au {place}" if place else "") if n else None
     if t == "NPC_TALK":
         delta, npc = _num(d.get("delta"), 1, 10**7), _name(d.get("npc"))
         if d.get("ok") is True and delta and npc:
             return f"quête rendue à {npc}, +" + f"{delta:,}".replace(",", ".") + " pièces"
         return None
-    if t == "ANNOUNCE":
-        return "quête du jeu terminée" if "QUEST DONE" in str(d.get("text", "")).upper() else None
     if t == "UNLOCK":
         w = _game_text(d.get("text"))
         return f"déblocage : {w}" if w else "nouvelle fonction débloquée"
@@ -87,8 +87,8 @@ def event_label(t, d):
         w = _game_text(d.get("text"))
         return f"nouvelle compétence : {w}" if w else "nouvelle compétence débloquée"
     if t == "NEW_ITEM":
-        w = _game_text(d.get("item")) or _game_text(d.get("text"))
-        return f"nouvel objet : {w}" if w else None
+        w = _game_text(d.get("item"))
+        return f"objet rare trouvé : {w}" if w and not COMMON_ITEMS.search(w) else None
     return None
 
 

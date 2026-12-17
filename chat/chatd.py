@@ -82,7 +82,8 @@ FOLLOW_UP_S = 90             # un joueur à qui on vient de répondre « nous é
 PENDING_MAX_AGE_S = 90       # un message plus vieux ne reçoit plus de réponse
 HISTORY = 15
 CALL_TIMEOUT_S = 60
-MAX_LEN = 120
+MAX_LEN = 80                 # le chat du jeu coupe à 80 caractères
+PROMPT_LEN = 75              # demandé au modèle (marge)
 
 BLOCK = [
     ("url", re.compile(r"https?:|www\.|\b[\w-]+\.(com|net|org|fr|io|gg|xyz|dev|app)\b", re.I)),
@@ -304,6 +305,18 @@ def parse_output(raw):
     if len(lines) > 1:
         return text, flag, "multiline"
     return text, flag, check_text(text)
+
+
+def shorten(text, limit=MAX_LEN):
+    """Coupe au dernier mot entier avant la limite (jamais au milieu d'un mot). None si rien de propre ne reste."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit + 1]
+    if " " not in cut:
+        return None
+    cut = cut[:cut.rstrip().rfind(" ")] if not text[limit].isspace() else cut[:limit]
+    cut = cut.rstrip(" ,;:-–(«\"'")
+    return cut if len(cut.split()) >= 3 else None
 
 
 def check_text(text):
@@ -674,26 +687,23 @@ class Agent:
         args = (PSEUDO, history, m, bot_kind, (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES)
         if kind in ("ambient", "announce"):
             self.ambient_calls.append(now)
-        r = self._reply_call(system, prompt.user_prompt(*args, **kw))
-        if r is None:
+        g = self._generate(system, args, kw)
+        if g is None:
             return None
-        raw, info = r
-        text, flag, blocked = parse_output(raw)
+        raw, info, text, flag, blocked, cut_from = g
         repeat_of = None
         previous = self.players.jokes(target) if target else []
         if text and not blocked and previous:
             repeat_of = memory.repeats(text, previous)
             if repeat_of:
                 first = text
-                r = self._reply_call(system, prompt.user_prompt(*args, retry=first, **kw)) \
-                    if len(self.calls) < MAX_CALLS_PER_HOUR else None
-                if r is not None:
-                    raw, info = r
-                    text, flag2, blocked = parse_output(raw)
+                g = self._generate(system, args, kw, retry=first) if len(self.calls) < MAX_CALLS_PER_HOUR else None
+                if g is None and self.disabled:
+                    return None
+                if g is not None:
+                    raw, info, text, flag2, blocked, cut_from = g
                     flag = flag or flag2
                     repeat_of = memory.repeats(text, previous) if text and not blocked else None
-                if r is None and self.disabled:
-                    return None
                 if repeat_of:
                     blocked = "repeat"
                 info = dict(info, first_try=first)
@@ -701,14 +711,15 @@ class Agent:
                           else ("bloqué" if blocked else "proposé"), "ms": info.get("ms")}
         append_log(os.path.join(OUT, "agent.log"), {"ts": now_iso(now), "kind": kind, "reply_to": m,
                                                     "raw": str(raw)[:500], "text": text, "flag": flag,
-                                                    "blocked": blocked, "repeat_of": repeat_of, **info})
+                                                    "blocked": blocked, "repeat_of": repeat_of,
+                                                    "cut_from": cut_from, **info})
         draft = None
         if text is not None or flag:
             did = time.strftime("%Y%m%dT%H%M%S", time.localtime(now)) + "-" + os.urandom(3).hex()
             draft = {"id": did, "ts": now_iso(now), "kind": kind,
                      "reply_to": {k: m.get(k, "") for k in ("ts", "from", "text")},
                      "text": text or "", "flag": flag, "blocked": blocked, "other_bot": bool(bot),
-                     "bot_kind": bot_kind, "model": info.get("model")}
+                     "bot_kind": bot_kind, "model": info.get("model"), "cut": bool(cut_from)}
             write_json_atomic(os.path.join(OUT, "drafts", f"{did}.json"), draft)
             log(f"proposition {did} ({kind}) pour {target or '-'!r}{' bloquée: ' + blocked if blocked else ''}")
             if text and not blocked:
@@ -733,6 +744,33 @@ class Agent:
                         log(f"{BOT_MAX_EXCHANGES} échanges avec {bot} : silence {BOT_SILENCE_S // 60} min")
         self.save()
         return draft
+
+    def _generate(self, system, args, kw, **extra):
+        """Un appel au modèle, avec la limite de 80 caractères : trop long -> une version plus courte demandée une
+        fois, puis coupe au dernier mot entier, sinon bloqué. -> (raw, info, texte, flag, blocage, texte coupé) ou None."""
+        r = self._reply_call(system, prompt.user_prompt(*args, **kw, **extra))
+        if r is None:
+            return None
+        raw, info = r
+        text, flag, blocked = parse_output(raw)
+        cut_from = None
+        if blocked == "too_long":
+            first = text
+            r = self._reply_call(system, prompt.user_prompt(*args, too_long=first, **kw, **extra)) \
+                if len(self.calls) < MAX_CALLS_PER_HOUR else None
+            if r is None and self.disabled:
+                return None
+            if r is not None:
+                raw, info = r
+                text, flag2, blocked = parse_output(raw)
+                flag = flag or flag2
+            if blocked == "too_long":
+                short = shorten(text)
+                if short:                                  # coupé proprement : revérifié
+                    cut_from, text, blocked = text, short, check_text(short)
+                # sinon : gardé tel quel et bloqué (visible dans l'interface, jamais envoyé)
+            info = dict(info, first_long=first)
+        return raw, info, text, flag, blocked, cut_from
 
     def _reply_call(self, system, user):
         """Un appel pour une réponse ; None (et l'erreur notée) en cas d'échec."""

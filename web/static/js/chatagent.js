@@ -43,6 +43,7 @@ function draftEl(d, writable) {
   const tags = [h("span", { class: "da-tag" + (st === "pending" ? " da-tag--accent" : ""), text: STATUS[st] || st })];
   if (d.flag) tags.push(h("span", { class: "da-tag da-tag--signal", text: "À signaler" }));
   if (d.kind && d.kind !== "reply") tags.push(h("span", { class: "da-tag", text: KIND[d.kind] || d.kind }));
+  if (d.cut) tags.push(h("span", { class: "da-tag", text: "Coupée à 80" }));
   if (d.other_bot) tags.push(h("span", { class: "da-tag", text: d.bot_kind === "claude" ? "Autre bot Claude" : "Autre bot" }));
   if (d.blocked) tags.push(h("span", { class: "da-mono-sm", text: `motif : ${d.blocked}` }));
   if (d.error) tags.push(h("span", { class: "da-mono-sm", text: d.error }));

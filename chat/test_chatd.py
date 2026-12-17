@@ -240,3 +240,42 @@ def test_resume_de_l_etat(env, tmp_path, monkeypatch):
     os.utime(p, (0, 0))                                  # résumé périmé : rien n'est donné
     assert c.load_stats() == {}
     assert "inconnu" in prompt.user_prompt("MON_BOT", [], msg("J", "?"), False, 1, 5, stats={})
+
+
+def test_limite_de_80_caracteres(env):
+    c, _ = env
+    long1 = "moi je pue ? c'est ton écran qui sent le fromage de chèvre frr, calme toi toi-même gros"
+    assert len(long1) > 80
+    s = c.shorten(long1)
+    assert len(s) <= 80 and long1.startswith(s) and long1[len(s)] == " " and not s.endswith(",")
+    assert s.endswith("calme toi")                                   # jamais « toi-mê »
+    assert c.shorten("x" * 90) is None and c.shorten("court") == "court"
+    calls = []
+    clk = Clock()
+    # trop long, puis une version courte : la courte part
+    a = c.Agent(call=fake(calls=calls), clock=clk)
+    replies = iter([long1, "ton écran sent le chèvre, pas moi frr"])
+    a.call = lambda s, u: (calls.append(u), (next(replies), {"model": "fake", "ms": 1}))[1]
+    a.feed(msg("J", "MON_BOT tu pues"))
+    d = a.step()
+    assert d["text"] == "ton écran sent le chèvre, pas moi frr" and not d["blocked"] and not d["cut"]
+    import prompt
+    assert "75 caractères au plus" in prompt.RULES and "le jeu coupe à 80" in prompt.RULES
+    assert "trop" in calls[1] and str(len(long1)) in calls[1] and "75 caractères au plus" in calls[1]
+    # encore trop long : coupé proprement au dernier mot entier
+    clk.t += 30
+    a.call = fake(long1)
+    a.feed(msg("J3", "MON_BOT encore"))
+    d = a.step()
+    assert d["text"] == s and d["cut"] and not d["blocked"]
+    # rien de propre à garder : pas envoyé
+    clk.t += 30
+    a.call = fake("a" * 85)
+    a.feed(msg("J2", "MON_BOT ?"))
+    assert a.step()["blocked"] in ("too_long", "long_word")
+    # la seconde demande (vanne répétée) passe aussi par la limite
+    clk.t += 30
+    a.call = fake(long1)
+    a.feed(msg("J3", "MON_BOT et encore"))
+    d = a.step()
+    assert d["blocked"] == "repeat" and len(d["text"]) <= 80

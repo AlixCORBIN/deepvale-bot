@@ -115,7 +115,7 @@ def drafts():
             "reply_to": {"ts": _s(rt.get("ts"), 40), "from": _s(rt.get("from"), 40), "text": _s(rt.get("text"), 300)},
             "flag": _s(d.get("flag"), 20) or None, "blocked": _s(d.get("blocked"), 40) or None,
             "other_bot": bool(d.get("other_bot")), "status": status_of(d, dec),
-            "kind": d.get("kind") if d.get("kind") in KINDS else "reply",
+            "kind": d.get("kind") if d.get("kind") in KINDS else "reply", "cut": bool(d.get("cut")),
             "bot_kind": d.get("bot_kind") if d.get("bot_kind") in ("claude", "rival") else None,
             "decided_at": _s((dec or {}).get("ts"), 40) or None, "opchat_id": _s((dec or {}).get("opchat_id"), 64) or None,
             "error": _s((dec or {}).get("error"), 200) or None,

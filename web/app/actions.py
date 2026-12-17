@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 router = APIRouter()
 CTX = {}            # bridge, destinations : posés par main.py
 
-CHAT_MAX = 120
+CHAT_MAX = 80          # le chat du jeu coupe à 80 caractères
 _recent = deque(maxlen=30)
 
 
@@ -34,7 +34,7 @@ def rate_limit(n=20, window=10.0):
 
 
 def clean_chat(text):
-    """Texte du chat : une ligne, imprimable, sans « # » (le bot coupe les commentaires), 120 caractères au plus."""
+    """Texte du chat : une ligne, imprimable, sans « # » (le bot coupe les commentaires), 80 caractères au plus (au-delà, le jeu coupe)."""
     if not isinstance(text, str):
         raise HTTPException(422, "Texte attendu.")
     text = " ".join(text.split())

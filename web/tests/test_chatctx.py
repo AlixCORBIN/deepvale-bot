@@ -50,20 +50,20 @@ def test_exploits_recents(client, tmp_path, monkeypatch):
         return json.dumps({"ts": ts, "type": t, "data": d})
     lines = [
         ev(4000, "NPC_TALK", {"npc": "flint", "ok": True, "delta": 900}),                 # trop vieux
-        ev(600, "QUEST_DONE", {"field": "quartz", "n": 6, "done": 6}),
+        ev(600, "QUEST_DONE", {"field": "quartz", "n": 6, "done": 6}),                   # série de sacs : non
         ev(500, "NPC_TALK", {"npc": "bram", "ok": True, "delta": 1600, "snaps": "npc/x.jpg"}),
         ev(450, "NPC_TALK", {"npc": "flint", "ok": True, "delta": None}),                 # pas de récompense lue
-        ev(400, "ANNOUNCE", {"text": "QUEST DONE! RETURN TO FLIN", "capture": "a.jpg"}),
-        ev(350, "ANNOUNCE", {"text": "ALIX_CLAUDE IS THE WORST"}),                         # annonce quelconque
+        ev(400, "ANNOUNCE", {"text": "QUEST DONE! RETURN TO FLIN", "capture": "a.jpg"}),  # pas encore rendue : non
+        ev(350, "NEW_ITEM", {"item": "WOOD", "text": "+3 WOOD"}),                          # matériau courant : non
+        ev(340, "NEW_ITEM", {"item": "GOLDEN PICKAXE", "text": "GOLDEN PICKAXE /srv/x"}),
         ev(300, "NEW_SKILL", {"slot": 2, "what": "case occupée"}),
-        ev(200, "UNLOCK", {"text": "SKILL UNLOCKED: DASH /srv/x"}),
+        ev(200, "UNLOCK", {"text": "SKILL UNLOCKED: DASH"}),
         ev(100, "SOLD", {"units": 20}),
     ]
     out = chatctx.recent_events(lines, now)
-    labels = [e["label"] for e in out]
-    assert labels == ["série de 6 sacs terminée au Quartz Ring", "quête rendue à BRAM, +1.600 pièces",
-                      "quête du jeu terminée", "nouvelle compétence débloquée", "déblocage : SKILL UNLOCKED DASH SRV X"]
-    assert out[0]["id"].endswith("|QUEST_DONE") and len(out) == chatctx.EVENTS_MAX
+    assert [e["label"] for e in out] == ["quête rendue à BRAM, +1.600 pièces", "objet rare trouvé : GOLDEN PICKAXE",
+                                         "nouvelle compétence débloquée", "déblocage : SKILL UNLOCKED DASH"]
+    assert out[0]["id"].endswith("|NPC_TALK")
     text = json.dumps(out)
-    for bad in ("jpg", "snaps", "WORST", "/srv"):
+    for bad in ("jpg", "snaps", "/srv", "WOOD", "sacs"):
         assert bad not in text, bad

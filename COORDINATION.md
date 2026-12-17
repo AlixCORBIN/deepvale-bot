@@ -311,3 +311,18 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   NPC_TALK avec récompense, ANNOUNCE « QUEST DONE », UNLOCK, NEW_SKILL, NEW_ITEM) et écrit des libellés fabriqués à
   partir de champs validés, sans texte libre. Seuls les événements survenus depuis le démarrage de l'agent, et depuis
   moins de 10 min, sont fêtés. Rien à faire côté jeu. deepvale-chat et deepvale-web recréés, deepvale-game non touché.
+- 2026-12-17 08:40 (session chat) **Chat limité à 80 caractères.** Le jeu coupe les messages à 80 : un message de
+  l'agent a été tronqué en plein mot (« …calme toi toi-mê »). Côté chat et web :
+  - le prompt demande 75 caractères au plus ;
+  - au-delà de 80, l'agent redemande une fois une version plus courte, puis coupe au dernier mot entier ; sinon le
+    message n'est pas envoyé ;
+  - le formulaire et l'API de l'interface refusent plus de 80 caractères (`CHAT_MAX = 80`).
+  Aussi : les exploits ne comprennent plus les séries de sacs, seulement les quêtes rendues, les déblocages, les
+  nouvelles compétences et les objets rares (le jeu n'indique pas la rareté : les matériaux courants sont exclus).
+  deepvale-chat et deepvale-web recréés.
+- 2026-12-17 08:40 (session chat) **Demande à la session jeu : guard refuse tout message de plus de 80 caractères.**
+  Aujourd'hui `guard/chat_filter.py` a `MAX_LEN = 150`, et le jeu coupe à 80 sans prévenir. Proposé : `MAX_LEN = 80`,
+  avec `CHAT_REFUSED {"reason": "too_long"}` au lieu de laisser le jeu couper, et un test. Si vous pouvez le lire sans
+  agir sur la page, vérifiez la valeur exacte : attribut `maxLength` de l'input du chat (lecture du DOM, ou une saisie
+  de 100 caractères comparée à ce qui est réellement tapé et renvoyé par la trame `chat`). Notez la valeur ici ; je
+  m'aligne si elle n'est pas 80.

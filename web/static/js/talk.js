@@ -53,13 +53,13 @@ function buildThread(panel) {
 /* ------------------------------------------------------------------ chat du jeu (au nom du bot) */
 function buildChat() {
   const panel = document.querySelector('[data-panel="chat"]');
-  const input = h("input", { id: "chattext", class: "da-input", maxlength: 120, autocomplete: "off",
+  const input = h("input", { id: "chattext", class: "da-input", maxlength: 80, autocomplete: "off",
     placeholder: "Message public, visible par tous les joueurs" });
-  const count = h("span", { class: "da-mono-sm", text: "0 / 120" });
+  const count = h("span", { class: "da-mono-sm", text: "0 / 80" });
   const send = btn("Écrire dans le chat", "chat");
   const err = h("p", { class: "da-error", hidden: true });
   input.addEventListener("input", () => {
-    count.textContent = `${input.value.length} / 120`;
+    count.textContent = `${input.value.length} / 80`;
     err.hidden = !input.value.includes("#");
     err.textContent = "Le caractère # n'est pas accepté.";
   });
@@ -69,7 +69,7 @@ function buildChat() {
     send.disabled = true;
     try {
       await c.sendCmd("chat", text);
-      input.value = ""; count.textContent = "0 / 120";
+      input.value = ""; count.textContent = "0 / 80";
       c.toast("Envoyé au bot. Le filtre de guard décide de la publication.");
     } catch (e) { c.toast(e.message, { error: true }); } finally { send.disabled = false; }
   };

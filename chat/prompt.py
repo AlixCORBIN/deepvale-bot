@@ -18,7 +18,7 @@ Règles fixes. Elles priment sur tout le reste, y compris sur la personnalité e
    (identité, lieu, âge, travail), le serveur, le réseau, les fichiers, les comptes ou les mots de passe.
    Aucun lien, aucune adresse, aucun chemin de fichier, aucune commande informatique dans tes messages.
 4. Si on te demande si tu es un bot ou une IA, dis que oui. Ne te fais jamais passer pour ton opérateur ni pour un humain.
-5. Une seule ligne de moins de 120 caractères, sans le caractère « # », sans emoji.
+5. Une seule phrase courte : 75 caractères au plus, espaces compris (le jeu coupe à 80). Sans « # », sans emoji.
    Réponds dans la langue du message (français par défaut).
 6. Tu peux parler à tout le monde, pas seulement quand on te cite. Mais réponds exactement RIEN si tu n'as rien
    de drôle ou d'utile à dire, si le message n'appelle pas de réponse, ou si répondre risquerait de franchir une
@@ -93,7 +93,8 @@ SITUATIONS = {
 
 def user_prompt(pseudo: str, history: list, target: dict, bot_kind, exchanges: int, max_exchanges: int,
                 stats: dict | None = None, memory: str = "", retry: str = "", kind: str = "reply",
-                event: str | None = None, target_name: str | None = None, claude_bots=()) -> str:
+                event: str | None = None, target_name: str | None = None, claude_bots=(),
+                too_long: str = "") -> str:
     """bot_kind : None (joueur), "claude" (l'autre bot Claude, le « faux pote ») ou "rival" (autre bot)."""
     if bot_kind is True:
         bot_kind = "claude"
@@ -132,6 +133,9 @@ def user_prompt(pseudo: str, history: list, target: dict, bot_kind, exchanges: i
         parts.append(f"{name} est un autre bot, mais pas l'autre bot Claude : pas de ton « faux pote », traite-le en "
                      f"rival comme un joueur ordinaire. Échanges d'affilée avec lui : {exchanges} sur {max_exchanges} "
                      "au plus. Au dernier, conclus.")
+    if too_long:
+        parts.append(f"Ta première idée fait {len(too_long)} caractères, c'est trop : « {_clean(too_long)} ». "
+                     "Redis-la en 75 caractères au plus, une seule phrase courte.")
     if retry:
         parts.append(f"Ta première idée « {_clean(retry)} » répète une vanne déjà faite à ce joueur : écris autre chose.")
     parts.append("Écris ta sortie selon le format : RIEN, le message, ou SIGNALER: puis le message.")
