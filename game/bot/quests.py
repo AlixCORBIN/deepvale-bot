@@ -89,6 +89,11 @@ def route_emerald(b):
     inp.hold("w", 800)
     for dx, dy in ((-150, -100), (-250, -120)):
         nav.goto(dx, dy, log=_q)
+    # Garde-fou mesuré le 2026-12-17 : 3 fois en 13 sacs, le trajet a fini au gué du champ d'améthyste (les pierres du
+    # gué ressemblent aux escaliers) et l'herbe claire passe pour des émeraudes. À la terrasse il n'y a aucun violet
+    # (0,000 de l'écran), au gué ~0,055 : on échoue tout de suite au lieu de 2 min de SLASH sans effet.
+    if (v.color_mask(b.grab(), "amethyst") > 0).mean() > 0.02:
+        return False, "mauvais endroit : champ d'améthyste en vue (gué), pas la terrasse"
     ok = enter_field(b, "emerald")
     go_deep(b, "emerald")
     return ok, None if ok else "champ d'émeraudes non trouvé"
