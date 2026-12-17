@@ -21,6 +21,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chat_filter  # noqa: E402
+import chatgate  # noqa: E402
 import login  # noqa: E402
 import opchat  # noqa: E402
 
@@ -90,14 +91,22 @@ def handle(req, creds, state, extra=()):
     return {"ok": False, "reason": "unknown_op"}
 
 
-def send_chat(text):
-    """Ouvre le chat (T), tape le texte (par stdin, jamais en argument), valide (Entrée)."""
+def send_chat(text, gate=chatgate):
+    """Ouvre le chat (T), tape le texte (par stdin, jamais en argument), valide (Entrée).
+    Ne tape RIEN si le chat n'est pas réellement ouvert (chatgate) : renvoie "sent", "menu_open", "dvm_busy" ou
+    "unverifiable" (opchat garde alors le message et réessaie)."""
+    why = gate.blocked(gate.state())
+    if why:
+        return why
     login._xdo("key", "t")
     time.sleep(0.4)
+    if not gate.is_open(gate.state()):
+        return "menu_open"            # T n'a pas ouvert le chat : surtout ne pas taper le texte
     login._xdo("type", "--delay", "40", "--file", "-", stdin=text.encode())
     time.sleep(0.2)
     login._xdo("key", "Return")
     time.sleep(0.3)
+    return "sent"
 
 
 def serve(creds, extra=()):

@@ -278,3 +278,95 @@ class NetState:
                     "mats_taken_by": {str(k): v for k, v in self.mats_taken.items()},
                     "tiles_msgs": self.tiles_seen, "recent_ev": self.events[-15:],
                     "tiles_by": {str(k): v for k, v in self.tiles_by.items()}, "own_tiles": self.own_tiles}
+
+
+# ---------------------------------------------------------------- chat lu dans le client (seconde source)
+CLIENT_CHAT_EXPR = ("(() => { const M = window.__mine; if (!M || !M.CHAT || !M.CHAT.lines) return null;"
+                    " return JSON.stringify(M.CHAT.lines.slice(-40).map(l => [String(l.name || ''), String(l.text || ''),"
+                    " l.col || null, l.sys ? 1 : 0])); })()")
+
+
+def new_lines(prev, cur):
+    """Lignes ajoutées entre deux lectures du tableau du client (qui grandit puis se décale, 40 lignes au plus)."""
+    for k in range(min(len(prev), len(cur)), -1, -1):
+        if prev[len(prev) - k:] == cur[:k]:
+            return cur[k:]
+    return cur
+
+
+class ChatDedup:
+    """Un même message vu par la trame websocket et par le client ne donne qu'un seul événement CHAT."""
+
+    def __init__(self, emit, window_s=120):
+        self.emit, self.window_s, self.seen, self.lock = emit, window_s, {}, threading.Lock()
+
+    def __call__(self, ev):
+        key = (str(ev.get("from", "")).lower(), str(ev.get("text", "")).upper()[:80])
+        now = time.time()
+        with self.lock:
+            self.seen = {k: t for k, t in self.seen.items() if now - t < self.window_s}
+            if key in self.seen:
+                return False
+            self.seen[key] = now
+        self.emit(ev)
+        return True
+
+
+class ClientChat(threading.Thread):
+    """Lit `window.__mine.CHAT.lines` (lecture seule, Runtime.evaluate d'une expression fixe) toutes les `period` s.
+    Ne dépend que de la connexion au jeu : ni de la pause du bot, ni de DVM. Bug du 2026-12-17 08:32-08:47 :
+    4 messages affichés par le client, aucune trame chat vue par NetWatch."""
+
+    def __init__(self, port, on_chat, log, url_hint="deepvale", period=2.0):
+        super().__init__(daemon=True, name="clientchat")
+        self.port, self.on_chat, self.log, self.url_hint, self.period = port, on_chat, log, url_hint, period
+        self.prev, self.ok_t, self.n, self._stop = None, 0.0, 0, False
+
+    def _read(self):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=3) as r:
+            pages = [t for t in json.load(r) if t.get("type") == "page" and self.url_hint in t.get("url", "")]
+        if not pages:
+            return None
+        ws = websocket.create_connection(pages[0]["webSocketDebuggerUrl"], timeout=5, suppress_origin=True)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                "params": {"expression": CLIENT_CHAT_EXPR, "returnByValue": True}}))
+            while True:
+                m = json.loads(ws.recv())
+                if m.get("id") == 1:
+                    break
+        finally:
+            ws.close()
+        v = m.get("result", {}).get("result", {}).get("value")
+        return [tuple(x) for x in json.loads(v)] if v else None
+
+    def step(self, cur):
+        if cur is None:
+            return 0
+        self.ok_t = time.time()
+        if self.prev is None:                 # premier passage : l'historique déjà affiché n'est pas réémis
+            self.prev = cur
+            return 0
+        added, self.prev = new_lines(self.prev, cur), cur
+        n = 0
+        for name, text, col, sysf in added:
+            text = text[:200]
+            if not text:
+                continue
+            ev = ({"from": "", "text": text, "system": True, "src": "client"} if sysf or not name
+                  else {"from": name[:24], "text": text, "src": "client", "color": col})
+            if self.on_chat(ev) is not False:
+                n += 1
+        self.n += n
+        return n
+
+    def run(self):
+        if websocket is None:
+            return
+        while not self._stop:
+            try:
+                self.step(self._read())
+            except Exception as e:
+                if time.time() - self.ok_t < 60:
+                    self.log(f"chat client : lecture impossible ({type(e).__name__})")
+            time.sleep(self.period)

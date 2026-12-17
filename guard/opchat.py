@@ -26,12 +26,16 @@ MIN_INTERVAL_S = 20
 MAX_PER_HOUR = 30
 MAX_AGE_S = 300
 ID_MAX = 64
+RETRY_S = 2          # chat fermé (menu, boutique, carte, DVM occupé) : nouvel essai toutes les 2 s
+RETRY_MAX_S = 60     # puis abandon : CHAT_REFUSED reason=menu_open
 
 
 class State:
     def __init__(self):
         self.done = set()           # noms de fichiers déjà traités (envoyés ou refusés)
         self.sent = deque()         # horodatages des envois (fenêtre d'une heure)
+        self.first_try = {}         # nom -> premier essai refusé par la porte du chat (chatgate)
+        self.next_try = 0
         # Au démarrage, les messages déjà trop vieux pour partir sont écartés sans événement (avant : un
         # CHAT_REFUSED « expired » par ancien fichier à chaque redémarrage du conteneur).
         try:
@@ -93,7 +97,19 @@ def poll(state, secrets, extra, send):
         return {"ok": True, "wait_s": int(3600 - (now - state.sent[0])) + 1, "reason": "hour_limit"}
     if state.sent and now - state.sent[-1] < MIN_INTERVAL_S:
         return {"ok": True, "wait_s": int(MIN_INTERVAL_S - (now - state.sent[-1])) + 1, "reason": "interval"}
-    state.done.add(name)
-    send(text)
-    state.sent.append(time.time())
-    return {"ok": True, "sent": {"id": mid, "text": text}}
+    if now < state.next_try:
+        return {"ok": True, "wait_s": RETRY_S, "reason": "chat_closed"}
+    r = send(text)
+    if r in (None, True, "sent"):
+        state.done.add(name)
+        state.first_try.pop(name, None)
+        state.sent.append(time.time())
+        return {"ok": True, "sent": {"id": mid, "text": text}}
+    # Chat pas ouvert : rien n'a été tapé. On garde le message et on réessaie, 60 s au plus.
+    first = state.first_try.setdefault(name, now)
+    if now - first >= RETRY_MAX_S:
+        state.done.add(name)
+        state.first_try.pop(name, None)
+        return {"ok": False, "refused": {"id": mid, "reason": "menu_open", "detail": str(r)[:20]}}
+    state.next_try = now + RETRY_S
+    return {"ok": True, "wait_s": RETRY_S, "reason": str(r)[:20]}

@@ -26,6 +26,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
 import chatparse  # noqa: E402
+import chatgate  # noqa: E402  (guard/, lecture seule)
 import dvm  # noqa: E402
 import netwatch  # noqa: E402
 import novelty  # noqa: E402
@@ -145,11 +146,16 @@ class Bot:
             # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
             self.netstate = netwatch.NetState(os.path.join(BRIDGE, "net_hello.json"),
                                               os.path.join(BRIDGE, "net_mats.jsonl"))
+            # Deux sources de chat, dédupliquées : trames websocket (NetWatch) et lignes du client (ClientChat).
+            # Toutes deux tournent dans leur propre fil : la pause du bot et DVM ne les arrêtent pas.
+            self.chat_dedup = netwatch.ChatDedup(lambda ev: event("CHAT", **ev))
             self.net = netwatch.NetWatch(
-                CFG["cdp_port"], lambda ev: event("CHAT", **ev), log,
+                CFG["cdp_port"], self.chat_dedup, log,
                 sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None,
                 on_message=self.netstate.update)
             self.net.start()
+            self.client_chat = netwatch.ClientChat(CFG["cdp_port"], self.chat_dedup, log)
+            self.client_chat.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
         self._progress = None
@@ -277,7 +283,9 @@ class Bot:
             "cycle_count": self.cycle_count, "last_sale": self.last_sale, "units_sold": self.units_sold,
             "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
             "cpu_pct": cpu, "load_avg": load, "bot_version": self.version, "quest": self.quest,
-            "net": None if self.net is None else {"live": self.net.live(), "counts": dict(self.net.counts)},
+            "net": None if self.net is None else {"live": self.net.live(), "counts": dict(self.net.counts),
+                                                  "client_chat": {"n": self.client_chat.n,
+                                                                  "ok_s": round(time.time() - self.client_chat.ok_t)}},
             "dvm": None if not self.dvm.status else {k: self.dvm.status.get(k) for k in
                     ("on", "phase", "field", "coins", "bag", "bagCap", "mats", "pos", "sellLv", "tool", "trips", "sold")}
                    | {"active": self.dvm.active},
@@ -329,6 +337,14 @@ class Bot:
         if img is None:
             img = self.grab()
         if not self.in_game(img):
+            return
+        # Porte du chat (guard/chatgate.py) : menu, boutique, carte ou DVM en vente/base/établi -> on ne laisse pas
+        # guardd taper (les lettres deviendraient des touches de jeu). guardd revérifie lui-même avant et après T.
+        why = chatgate.blocked(chatgate.state())
+        if why:
+            if t - self._opchat_wait_ev > 60:
+                self._opchat_wait_ev = t
+                event("CHAT_WAIT", wait_s=2, reason=why)
             return
         with inp.input_lock(exclusive=True):     # aucune autre touche pendant la saisie (outils compris)
             r = guard("opchat_poll")

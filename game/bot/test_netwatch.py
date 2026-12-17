@@ -48,3 +48,24 @@ def test_netstate():
     assert snap["me"]["pos"] == [10, 0, 20] and snap["self_st"] == 1
     assert snap["players"]["5"]["pos"] == [1.23, 2, 3.46]
     assert snap["ground_mats"] == {"sunstone": 1} and snap["mats_taken_by"] == {"5": 1}
+
+
+def test_client_chat_lignes_nouvelles_et_decalage():
+    import netwatch
+    a, b, c, d = ("x", "1", None, 0), ("y", "2", None, 0), ("z", "3", None, 0), ("w", "4", None, 0)
+    assert netwatch.new_lines([a, b], [a, b, c]) == [c]
+    assert netwatch.new_lines([a, b, c], [b, c, d]) == [d]          # tableau plein : décalage
+    assert netwatch.new_lines([a, b], [a, b]) == []
+
+
+def test_client_chat_et_websocket_dedupliques():
+    import netwatch
+    out = []
+    dd = netwatch.ChatDedup(out.append)
+    cc = netwatch.ClientChat(0, dd, lambda m: None)
+    cc.step([("swordtrooper", "SALUT", "#8fd3f0", 0)])                # historique : rien
+    dd({"from": "swordtrooper", "text": "GRO PK TU REPOND PLUS", "src": "ws"})
+    n = cc.step([("swordtrooper", "SALUT", "#8fd3f0", 0), ("swordtrooper", "GRO PK TU REPOND PLUS", "#8fd3f0", 0),
+                 ("INori", "HELLO", "#8fd3f0", 0), ("", "TOTO JOINED THE GAME", None, 1)])
+    assert n == 2 and [e["text"] for e in out] == ["GRO PK TU REPOND PLUS", "HELLO", "TOTO JOINED THE GAME"]
+    assert out[1]["src"] == "client" and out[2]["system"] is True

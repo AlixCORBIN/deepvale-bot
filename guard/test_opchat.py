@@ -49,3 +49,31 @@ def test_anciens_messages_ecartes_sans_evenement_au_demarrage():
     os.utime(old, (t, t))
     st = opchat.State()
     assert opchat.poll(st, [], [], lambda s: None) == {"ok": True, "idle": True}
+
+
+def test_chat_ferme_rien_tape_puis_abandon_apres_60_s():
+    import json, os, tempfile, time
+    import opchat
+    d = tempfile.mkdtemp(); opchat.OPCHAT_DIR = d
+    with open(os.path.join(d, "1-a.json"), "w") as f:
+        json.dump({"id": "a", "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": "salut"}, f)
+    st = opchat.State()
+    r = opchat.poll(st, (), (), lambda t: "menu_open")
+    assert r == {"ok": True, "wait_s": 2, "reason": "menu_open"}, r
+    assert not st.sent and "1-a.json" not in st.done
+    st.next_try = 0
+    st.first_try["1-a.json"] -= 61
+    r = opchat.poll(st, (), (), lambda t: "menu_open")
+    assert r["refused"]["reason"] == "menu_open", r
+
+
+def test_chat_ferme_puis_ouvert():
+    import json, os, tempfile, time
+    import opchat
+    d = tempfile.mkdtemp(); opchat.OPCHAT_DIR = d
+    with open(os.path.join(d, "1-a.json"), "w") as f:
+        json.dump({"id": "a", "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": "salut"}, f)
+    st = opchat.State()
+    assert opchat.poll(st, (), (), lambda t: "dvm_busy")["reason"] == "dvm_busy"
+    st.next_try = 0
+    assert opchat.poll(st, (), (), lambda t: "sent")["sent"]["text"] == "salut"
