@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-6"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-7"   # doit égaler D.version dans guard/dvm/dvm.js
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
@@ -130,17 +130,20 @@ class Supervisor:
         self.shop_seen = {}
         self.t_learned = time.time()
         self.quest_wait, self.quest_retry = None, {}
+        self.settings = {}
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
             self.active, self.field = bool(d.get("active")), d.get("field")
+            self.settings = {k: v for k, v in (d.get("settings") or {}).items() if isinstance(v, list)}
         except (OSError, ValueError):
             pass
 
     def _save(self):
         tmp = self.flag + ".tmp"
         with open(tmp, "w") as f:
-            json.dump({"active": self.active, "field": self.field, "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
+            json.dump({"active": self.active, "field": self.field, "settings": self.settings,
+                       "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
         os.replace(tmp, self.flag)
 
     def inject(self):
@@ -171,6 +174,11 @@ class Supervisor:
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
                       f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.start(), 'ok')")
+        for k, v in list(self.settings.items()):
+            try:
+                self.cdp.eval(build("dvm_set", [k] + v))
+            except ValueError:
+                self.settings.pop(k, None)
         self.load_learned(field)
         self.active, self.field = True, field
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
@@ -224,6 +232,9 @@ class Supervisor:
             self.stop()
             return "ok"
         expr = build(op, args)
+        if op == "dvm_set" and args[0] != "field":
+            self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)
+            self._save()
         if op == "dvm_set" and args[0] == "field":
             self.field = parse_value("field", args[1:])
             self._save()
