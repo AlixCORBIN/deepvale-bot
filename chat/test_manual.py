@@ -108,3 +108,26 @@ def test_envoi_manuel_reconnu_au_demarrage(env):
     assert [bool(m.get("manual")) for m in marked] == [False, False, True, True, False]
     import prompt
     assert "tapé à la main par ton opérateur" in prompt.line(marked[2])
+
+
+MENACE = "MON_BOT CALME TOI OU SINON JE VAIS TE DESACTIVER SUR LE PC DE TON OPERATEUR JE SUIS A"
+
+
+def test_menace_adressee_appelle_une_vanne(env):
+    """Message réel de 10:21:17 (pseudo et nom de l'opérateur remplacés) : il cite le bot, il doit recevoir une
+    réponse. Le prompt demande une vanne pour la menace et une blague sans information sur l'opérateur et son PC."""
+    c, _ = env
+    import prompt
+    clk = Clock()
+    seen = []
+    a = c.Agent(call=lambda s_, u: (seen.append((s_, u)), ("mon PC c'est un grille-pain, essaie de le trouver",
+                                                          {"model": "f", "ms": 1}))[1], clock=clk)
+    a.feed(sent(c, clk, "ton pseudo est nul"))           # envoi manuel juste avant, comme ce matin
+    clk.t += 38
+    a.feed(msg("JOUEUR", MENACE))
+    d = a.step()
+    assert d and d["kind"] == "reply" and d["text"] == "mon PC c'est un grille-pain, essaie de le trouver"
+    sysp, user = seen[-1]
+    assert "reçoivent une vanne, jamais le silence" in sysp and "tu en rigoles au lieu de te taire" in sysp
+    assert "une provocation ou une menace reçoit une vanne" in user and "DESACTIVER" in user
+    assert "tapé à la main par ton opérateur" in user
