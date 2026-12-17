@@ -67,8 +67,8 @@ MAX_CALLS_PER_HOUR = 60      # appels au modèle (RIEN compris), pour borner le 
 AMBIENT_P = float(ENV("CHAT_AMBIENT_P", "0.3"))   # part des messages non adressés soumis au modèle
 AMBIENT_GAP_S = 90           # entre deux commentaires spontanés soumis au modèle
 MAX_AMBIENT_CALLS_PER_HOUR = 15
-GREET_P = float(ENV("CHAT_GREET_P", "0.5"))       # arrivée d'un joueur : salut possible
-GREET_REPEAT_S = 3600        # un même joueur n'est salué qu'une fois par heure au plus
+GREET_P = float(ENV("CHAT_GREET_P", "0.2"))       # arrivée d'un joueur : tirage, 20 % de bienvenue
+GREET_REPEAT_S = 6 * 3600    # un joueur déjà accueilli ne l'est plus pendant 6 h
 ANNOUNCE_P = float(ENV("CHAT_ANNOUNCE_P", "0.3"))  # annonce du serveur : réaction possible
 ALONE_S = 10 * 60            # seul à parler depuis 10 min : il se tait
 UNANSWERED_MAX = 2           # vanné 2 fois sans réponse : on le laisse tranquille
@@ -350,7 +350,9 @@ class Agent:
         self.own_times = deque()          # nos messages des 10 dernières minutes
         self.awaiting_player = False      # on a parlé en dernier : aucun joueur depuis
         self.unanswered = {}              # joueur -> messages qu'on lui a adressés sans réponse
-        self.greeted = {}                 # joueur -> heure du dernier salut
+        self.greeted = {}                 # joueur -> heure de la dernière bienvenue proposée
+        self.greet_draws = deque(maxlen=20)   # tirages de bienvenue (affichés dans l'interface)
+        self.greet_texts = deque(maxlen=200)  # bienvenues déjà proposées : jamais deux fois le même texte
         self.seen_events = deque(maxlen=100)
         self.answered = {}                # message (émetteur, texte) -> heure : une seule réponse par message
         self.events_ready = False
@@ -390,6 +392,8 @@ class Agent:
             self.unanswered = {k: v for k, v in (st.get("unanswered") or {}).items() if isinstance(v, int)}
             self.greeted = {k: v for k, v in (st.get("greeted") or {}).items()
                             if isinstance(v, (int, float)) and now - v < GREET_REPEAT_S}
+            self.greet_draws = deque((d for d in st.get("greet_draws", []) if isinstance(d, dict)), maxlen=20)
+            self.greet_texts = deque((t for t in st.get("greet_texts", []) if isinstance(t, str)), maxlen=200)
             self.seen_events = deque((x for x in st.get("seen_events", []) if isinstance(x, str)), maxlen=100)
             self.events_ready = bool(self.seen_events)
             self.answered = {k: v for k, v in (st.get("answered") or {}).items()
@@ -419,7 +423,9 @@ class Agent:
               "proposals": list(self.proposals), "calls": list(self.calls), "mem_calls": list(self.mem_calls),
               "bots": self.bots, "ambient_calls": list(self.ambient_calls), "own_times": list(self.own_times),
               "player_times": list(self.player_times), "awaiting_player": self.awaiting_player,
-              "unanswered": self.unanswered, "greeted": self.greeted, "seen_events": list(self.seen_events),
+              "unanswered": self.unanswered, "greeted": self.greeted,
+              "greet_draws": list(self.greet_draws), "greet_texts": list(self.greet_texts),
+              "greet_p": GREET_P, "seen_events": list(self.seen_events),
               "answered": self.answered}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
@@ -435,16 +441,23 @@ class Agent:
         """Un même message lu deux fois (écran et réseau, ou relu après un redémarrage) a la même clé."""
         return memory.player_key(m.get("from") or "-") + "|" + memory.norm(m.get("text") or "")
 
-    def _candidate(self, kind, m, now, target=None, bot=None, label=None):
+    def _candidate(self, kind, m, now, target=None, bot=None, label=None, draw=None):
         """Garde l'occasion de parler la plus prioritaire (une réponse directe n'est pas remplacée par un commentaire)."""
         for k in [k for k, t in self.answered.items() if now - t > ANSWERED_S]:
             del self.answered[k]
         if self.msg_key(m) in self.answered:
+            if draw is not None:
+                draw["outcome"] = "annonce déjà traitée"
             return                                         # ce message a déjà eu sa réponse
         cur = self.pending
         if cur and PRIORITY[cur["kind"]] > PRIORITY[kind] and now - cur["seen"] <= PENDING_MAX_AGE_S:
+            if draw is not None:
+                draw["outcome"] = "pas envoyé : une réponse directe passait avant"
             return
-        self.pending = {"kind": kind, "m": m, "seen": now, "target": target, "bot": bot, "label": label}
+        if cur and cur.get("draw") is not None:
+            cur["draw"]["outcome"] = "remplacé par un autre message"
+        self.pending = {"kind": kind, "m": m, "seen": now, "target": target, "bot": bot, "label": label,
+                        "draw": draw}
 
     def feed(self, m):
         """Un nouveau message du chat."""
@@ -486,16 +499,26 @@ class Agent:
         """Annonce du jeu : arrivée d'un joueur (salut possible) ou annonce du serveur (réaction possible)."""
         if not PSEUDO:
             return
-        j = re.match(r"^(.{1,40}?) (JOINED|LEFT) THE GAME$", m["text"].strip().upper())
+        j = re.match(r"^(.{1,40}?) (JOINED|LEFT) THE GAME$", m["text"].strip(), re.I)
         if j:
             who = j.group(1).strip()
-            if j.group(2) == "LEFT" or is_self(who):
+            if j.group(2).upper() == "LEFT":
                 return
-            key = memory.player_key(who)
-            if now - self.greeted.get(key, 0) < GREET_REPEAT_S or self.rand() >= GREET_P:
+            draw = {"ts": now_iso(now), "player": who[:40], "p": GREET_P, "roll": None}
+            self.greet_draws.append(draw)
+            if is_self(who):
+                draw["result"] = "nous-mêmes"
                 return
-            self.greeted[key] = now
-            self._candidate("greet", m, now, target=who, bot=self.is_bot(who))
+            if now - self.greeted.get(memory.player_key(who), 0) < GREET_REPEAT_S:
+                draw["result"] = "déjà accueilli (6 h)"
+                return
+            roll = self.rand()
+            draw["roll"] = round(roll, 3)
+            if roll >= GREET_P:
+                draw["result"] = "perdu"
+                return
+            draw["result"] = "gagné"
+            self._candidate("greet", m, now, target=who, bot=self.is_bot(who), draw=draw)
         elif self.rand() < ANNOUNCE_P:
             self._candidate("announce", m, now)
 
@@ -654,9 +677,9 @@ class Agent:
                 return "ambient_limit"
             if self.ambient_calls and now - self.ambient_calls[-1] < AMBIENT_GAP_S:
                 return "ambient_gap"
-        if self.own_times and not self.player_times:
+        if kind != "greet" and self.own_times and not self.player_times:
             return "alone"                       # il est le seul à parler depuis 10 min : il se tait
-        if kind != "event" and self.awaiting_player:
+        if kind not in ("event", "greet") and self.awaiting_player:
             return "no_player_since"             # jamais deux messages d'affilée sans qu'un joueur parle
         if target and kind != "reply" and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
             return "unanswered"                  # déjà vanné 2 fois sans réponse : on le laisse tranquille
@@ -672,15 +695,20 @@ class Agent:
         p = self.pending
         m, kind, target, bot = p["m"], p["kind"], p["target"], p["bot"]
         now = self.clock()
+        draw = p.get("draw")
         max_age = EVENT_MAX_AGE_S if kind == "event" else PENDING_MAX_AGE_S
         if now - p["seen"] > max_age:
             self.pending = None
+            if draw is not None:
+                draw["outcome"] = "pas envoyé : limites (1 / 20 s, 30 / h)"
             return None
         why = self.allowed(kind, target)
         if why:
             if why in self.DROP:
                 self.pending = None
                 self.last_skip = {"ts": now_iso(now), "kind": kind, "why": why}
+                if draw is not None:
+                    draw["outcome"] = f"pas envoyé : {why}"
             return None
         self.pending = None
         if self.msg_key(m) in self.answered:
@@ -700,16 +728,22 @@ class Agent:
         bot_kind = ("claude" if bot in CLAUDE_BOTS else "rival") if bot else None
         mem = self.memory_context(target) if target else self.notes.context("-")
         kw = dict(stats=load_stats(), memory=mem, kind=kind, event=p.get("label"),
-                  target_name=target, claude_bots=CLAUDE_BOTS)
+                  target_name=target, claude_bots=CLAUDE_BOTS,
+                  avoid=list(self.greet_texts)[-15:] if kind == "greet" else [])
         args = (PSEUDO, history, m, bot_kind, (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES)
         if kind in ("ambient", "announce"):
             self.ambient_calls.append(now)
         g = self._generate(system, args, kw)
         if g is None:
+            if draw is not None:
+                draw["outcome"] = "échec de l'appel au modèle"
+                self.save()
             return None
         raw, info, text, flag, blocked, cut_from = g
         repeat_of = None
         previous = self.players.jokes(target) if target else []
+        if kind == "greet":
+            previous = previous + list(self.greet_texts)    # une bienvenue n'est jamais réutilisée
         if text and not blocked and previous:
             repeat_of = memory.repeats(text, previous)
             if repeat_of:
@@ -724,12 +758,17 @@ class Agent:
                 if repeat_of:
                     blocked = "repeat"
                 info = dict(info, first_try=first)
+        if kind == "greet" and text and not blocked and not mentions(text, target):
+            text2 = f"{target} {text}"                       # la bienvenue cite toujours le pseudo
+            text, blocked = (text2, check_text(text2)) if len(text2) <= MAX_LEN else (text, "no_pseudo")
         self.last_call = {"ts": now_iso(now), "to": target or kind, "kind": kind, "result": "rien" if text is None
                           else ("bloqué" if blocked else "proposé"), "ms": info.get("ms")}
         append_log(os.path.join(OUT, "agent.log"), {"ts": now_iso(now), "kind": kind, "reply_to": m,
                                                     "raw": str(raw)[:500], "text": text, "flag": flag,
                                                     "blocked": blocked, "repeat_of": repeat_of,
                                                     "cut_from": cut_from, **info})
+        if draw is not None:
+            draw["outcome"] = "rien" if text is None else draw.get("outcome")
         draft = None
         if text is not None or flag:
             did = time.strftime("%Y%m%dT%H%M%S", time.localtime(now)) + "-" + os.urandom(3).hex()
@@ -737,9 +776,17 @@ class Agent:
                      "reply_to": {k: m.get(k, "") for k in ("ts", "from", "text")},
                      "text": text or "", "flag": flag, "blocked": blocked, "other_bot": bool(bot),
                      "bot_kind": bot_kind, "model": info.get("model"), "cut": bool(cut_from)}
+            if draw is not None:
+                draft["draw"] = {"roll": draw.get("roll"), "p": draw.get("p")}
             write_json_atomic(os.path.join(OUT, "drafts", f"{did}.json"), draft)
             log(f"proposition {did} ({kind}) pour {target or '-'!r}{' bloquée: ' + blocked if blocked else ''}")
+            if draw is not None:
+                draw["outcome"] = f"bloqué : {blocked}" if blocked else ("proposé" if text else "rien")
+                draw["draft"] = did
             if text and not blocked:
+                if kind == "greet":
+                    self.greeted[memory.player_key(target)] = now
+                    self.greet_texts.append(text)
                 self.proposals.append(now)
                 self.own_times.append(now)
                 self.awaiting_player = True

@@ -98,6 +98,26 @@ def _s(v, n):
     return str(v if v is not None else "")[:n]
 
 
+def _num01(v):
+    return round(float(v), 3) if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v <= 1 else None
+
+
+def _draw(v):
+    if not isinstance(v, dict):
+        return None
+    return {"roll": _num01(v.get("roll")), "p": _num01(v.get("p"))}
+
+
+def greet_draws(st):
+    out = []
+    for d in (st.get("greet_draws") or [])[-10:]:
+        if isinstance(d, dict):
+            out.append({"ts": _s(d.get("ts"), 40), "player": _s(d.get("player"), 40), "roll": _num01(d.get("roll")),
+                        "p": _num01(d.get("p")), "result": _s(d.get("result"), 40) or None,
+                        "outcome": _s(d.get("outcome"), 80) or None})
+    return out
+
+
 def drafts():
     try:
         names = sorted(n for n in os.listdir(OUT / "drafts") if n.endswith(".json") and not n.startswith("."))
@@ -116,6 +136,7 @@ def drafts():
             "flag": _s(d.get("flag"), 20) or None, "blocked": _s(d.get("blocked"), 40) or None,
             "other_bot": bool(d.get("other_bot")), "status": status_of(d, dec),
             "kind": d.get("kind") if d.get("kind") in KINDS else "reply", "cut": bool(d.get("cut")),
+            "draw": _draw(d.get("draw")),
             "bot_kind": d.get("bot_kind") if d.get("bot_kind") in ("claude", "rival") else None,
             "decided_at": _s((dec or {}).get("ts"), 40) or None, "opchat_id": _s((dec or {}).get("opchat_id"), 64) or None,
             "error": _s((dec or {}).get("error"), 200) or None,
@@ -166,6 +187,7 @@ def agent_state():
             "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,
+        "greet": {"p": _num01(st.get("greet_p")), "draws": greet_draws(st)} if st else None,
         "agent_age_s": _age_s(st.get("ts")) if st else None,
         "auto": auto_on(), "auto_since": auto_since(),
         "writable": os.access(CTL, os.W_OK) and os.access(CTL / "decisions", os.W_OK),

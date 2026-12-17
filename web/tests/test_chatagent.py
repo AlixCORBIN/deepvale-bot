@@ -132,3 +132,17 @@ def test_texte_deja_en_file_refuse(chat):
     assert r.status_code == 409
     assert opchat_texts(chat) == ["moi je pue ? c'est ton écran"]
     assert chat.post("/api/cmd", json={"op": "chat", "arg": "autre chose"}, headers=h).status_code == 200
+
+
+def test_tirages_de_bienvenue(chat):
+    st = json.loads((chat.out / "state.json").read_text())
+    st.update(greet_p=0.2, greet_draws=[{"ts": now_iso(), "player": "<b>BOB</b>", "roll": 0.12, "p": 0.2,
+                                         "result": "gagné", "outcome": "proposé"}, "pas un dict"])
+    (chat.out / "state.json").write_text(json.dumps(st))
+    chat.draft("20261216T200000-cccccc", kind="greet", draw={"roll": 0.12, "p": 0.2})
+    j = chat.get("/api/chat/agent").json()
+    assert j["greet"]["p"] == 0.2 and j["greet"]["draws"] == [
+        {"ts": j["greet"]["draws"][0]["ts"], "player": "<b>BOB</b>", "roll": 0.12, "p": 0.2, "result": "gagné",
+         "outcome": "proposé"}]
+    d = j["drafts"][0]
+    assert d["kind"] == "greet" and d["draw"] == {"roll": 0.12, "p": 0.2}

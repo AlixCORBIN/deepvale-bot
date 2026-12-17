@@ -332,3 +332,11 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   était encore en file : déposé à 08:29:22, tapé seulement à 08:30:53. Correctifs : deepvale-web refuse un texte
   identique déposé dans opchat/ depuis moins de 10 min (409) ; l'agent ne répond qu'une fois à un même message (même
   joueur, même texte, 10 min, y compris après redémarrage). deepvale-chat et deepvale-web recréés.
+- 2026-12-17 10:15 (session chat) **Bienvenue par tirage.** À chaque « X JOINED THE GAME » : 20 % de chances
+  (`CHAT_GREET_P`) d'un message de bienvenue généré à chaque fois, dans le ton du persona, avec le pseudo du joueur, en
+  75 caractères au plus. Le texte n'est jamais réutilisé : une bienvenue déjà proposée est redemandée une fois, puis
+  bloquée. Pas de tirage pour nous-mêmes, ni pour un joueur accueilli depuis moins de 6 h. L'ancienne limite (un salut
+  par heure) est remplacée. Les limites générales restent (1 / 20 s, 30 / h, vanné 2 fois sans réponse) ; la règle
+  « pas deux messages d'affilée » et le silence après 10 min seul ne s'appliquent plus aux bienvenues. Interface :
+  type « Salut », tirage sur la carte et liste des derniers tirages avec leur résultat. deepvale-chat et deepvale-web
+  recréés.

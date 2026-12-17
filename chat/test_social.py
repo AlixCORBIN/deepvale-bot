@@ -117,22 +117,22 @@ def test_jamais_deux_messages_d_affilee(soc):
     c = soc
     clk = Clock()
     a = c.Agent(call=model(["salut", "salam aleykoum khoulia", "j'ai fini ma quête, gg moi"]), clock=clk)
-    c.GREET_P = 1
+    c.ANNOUNCE_P = 1
     a.feed(msg("JOUEUR", "MON_COPAIN yo"))
     assert a.step()["kind"] == "reply"
     clk.t += 30
-    a.feed(sysmsg("NOUVEAU JOINED THE GAME"))              # aucun joueur n'a parlé depuis notre message
+    a.feed(sysmsg("SERVER RESTART SOON"))                  # aucun joueur n'a parlé depuis notre message
     assert a.step() is None and a.last_skip["why"] == "no_player_since" and a.pending is None
     # un événement de jeu est la seule exception
     a.poll_events({"events": []})
     a.poll_events({"events": [{"id": "e1", "ts": c.now_iso(clk.t), "label": "quête rendue à FLINT, +1.300 pièces"}]})
     d = a.step()
     assert d["kind"] == "event" and d["text"] == "salam aleykoum khoulia"
-    # après qu'un joueur a parlé, le salut redevient possible
+    # après qu'un joueur a parlé, la réaction redevient possible
     clk.t += 30
     a.feed(msg("PASSANT", "bravo"))
-    a.feed(sysmsg("AUTRE JOINED THE GAME"))
-    assert a.step()["kind"] == "greet"
+    a.feed(sysmsg("SERVER RESTART NOW"))
+    assert a.step()["kind"] == "announce"
 
 
 def test_seul_depuis_10_min(soc):
@@ -202,3 +202,49 @@ def test_etat_persistant(soc):
     assert st["limits"]["per_hour"] == 30 and st["awaiting_player"] is True and st["unanswered"] == {"JOUEUR": 1}
     b = c.Agent(call=model("yo"), clock=clk)
     assert b.awaiting_player and b.unanswered == {"JOUEUR": 1}
+
+
+def test_bienvenue_tirage(soc):
+    c = soc
+    c.GREET_P = 0.2
+    clk = Clock()
+    calls = []
+    rolls = iter([0.5, 0.1, 0.05, 0.19, 0.0])
+    a = c.Agent(call=model(["bienvenue chez les mineurs, sale parpaing mal cuit",
+                            "bienvenue chez les mineurs, sale parpaing mal cuit",     # même texte : redemandé
+                            "Lea, t'arrives enfin, le serveur sentait le vide",
+                            "salam aleykoum khoulia, installe-toi"], calls=calls),
+                clock=clk, rand=lambda: next(rolls))
+    a.feed(sysmsg("MON_COPAIN JOINED THE GAME"))           # nous-mêmes : pas de tirage
+    a.feed(sysmsg("BOB JOINED THE GAME"))                  # 0.5 : perdu
+    assert a.pending is None
+    assert [d["result"] for d in a.greet_draws] == ["nous-mêmes", "perdu"]
+    a.feed(sysmsg("BOB JOINED THE GAME"))                  # 0.1 : gagné
+    d = a.step()
+    assert d["kind"] == "greet" and d["draw"] == {"roll": 0.1, "p": 0.2}
+    assert d["text"].startswith("BOB ") and len(d["text"]) <= 80       # pseudo ajouté s'il manquait
+    assert "vient de se connecter" in calls[-1] and "cite son pseudo BOB" in calls[-1]
+    assert a.greet_draws[-1]["result"] == "gagné" and a.greet_draws[-1]["outcome"] == "proposé"
+    # aucun joueur n'a parlé depuis : la bienvenue passe quand même (seules les limites générales restent)
+    clk.t += 25
+    a.feed(sysmsg("Lea JOINED THE GAME"))                  # 0.05 : gagné ; 1er texte déjà utilisé -> redemandé
+    d = a.step()
+    assert d["text"] == "Lea, t'arrives enfin, le serveur sentait le vide" and not d["blocked"]
+    assert "Bienvenues déjà utilisées" in calls[-2] and "répète" in calls[-1]
+    # déjà accueilli il y a moins de 6 h : pas de tirage
+    clk.t += 3600
+    a.feed(sysmsg("BOB JOINED THE GAME"))
+    assert a.greet_draws[-1]["result"] == "déjà accueilli (6 h)" and a.pending is None
+    # limite générale : moins de 20 s après une proposition, la bienvenue attend puis part
+    clk.t += 5 * 3600
+    a.feed(msg("X", "MON_COPAIN yo"))
+    a.feed(sysmsg("BOB JOINED THE GAME"))                  # 0.19 : gagné, mais la réponse à X passe d'abord
+    assert a.step()["kind"] == "reply"
+    assert a.greet_draws[-1]["outcome"] == "pas envoyé : une réponse directe passait avant"
+    a.feed(sysmsg("ZED JOINED THE GAME"))                  # 0.0 : gagné
+    assert a.step() is None                                 # 20 s pas écoulées
+    clk.t += 21
+    assert a.step()["kind"] == "greet"
+    import json
+    st = json.loads(open(c.OUT + "/state.json").read())
+    assert st["greet_p"] == 0.2 and st["greet_draws"][-1]["player"] == "ZED"

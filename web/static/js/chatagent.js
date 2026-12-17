@@ -3,7 +3,7 @@
 import { h, btn, clear, hhmmss, ago } from "./dom.js";
 
 let c = null;
-let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null;
+let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null, draws = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
 const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit" };
 const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
@@ -43,6 +43,8 @@ function draftEl(d, writable) {
   const tags = [h("span", { class: "da-tag" + (st === "pending" ? " da-tag--accent" : ""), text: STATUS[st] || st })];
   if (d.flag) tags.push(h("span", { class: "da-tag da-tag--signal", text: "À signaler" }));
   if (d.kind && d.kind !== "reply") tags.push(h("span", { class: "da-tag", text: KIND[d.kind] || d.kind }));
+  if (d.draw && d.draw.roll != null) tags.push(h("span", { class: "da-mono-sm",
+    text: `tirage ${Math.round(d.draw.roll * 100)} % (gagné sous ${Math.round((d.draw.p ?? 0) * 100)} %)` }));
   if (d.cut) tags.push(h("span", { class: "da-tag", text: "Coupée à 80" }));
   if (d.other_bot) tags.push(h("span", { class: "da-tag", text: d.bot_kind === "claude" ? "Autre bot Claude" : "Autre bot" }));
   if (d.blocked) tags.push(h("span", { class: "da-mono-sm", text: `motif : ${d.blocked}` }));
@@ -106,6 +108,7 @@ function render() {
     if (!a.pseudo_set) facts.append(...fact("Attention", "CHAT_PSEUDO absent : l'agent ne répond à personne"));
     if (a.last_error) facts.append(...fact("Dernière erreur", a.last_error));
   }
+  renderDraws(s && s.greet);
   const auto = !!(s && s.auto);
   autoInput.checked = auto;
   autoInput.disabled = !(s && s.writable);
@@ -118,6 +121,19 @@ function render() {
   if (!items.length) list.appendChild(h("p", { class: "empty",
     text: "Aucune proposition. L'agent répond quand on le cite, commente parfois le chat, salue des arrivants et fête les exploits du bot ; le plus souvent, il se tait." }));
   renderMemory(s && s.memory);
+}
+
+function renderDraws(g) {
+  clear(draws);
+  const items = (g && g.draws) || [];
+  const p = g && g.p != null ? Math.round(g.p * 100) : "?";
+  draws.appendChild(h("p", { class: "memp__h", text: `Tirages de bienvenue (${p} % de chances, un joueur accueilli ne l'est plus pendant 6 h)` }));
+  if (!items.length) { draws.appendChild(h("p", { class: "empty", text: "Aucune arrivée de joueur depuis le démarrage." })); return; }
+  draws.appendChild(h("ul", { class: "memlist" }, ...items.slice().reverse().map((d) => {
+    const roll = d.roll != null ? `tirage ${Math.round(d.roll * 100)} %, ` : "";
+    return h("li", {}, h("span", { class: "da-mono-sm memlist__k", text: `${hhmmss(d.ts)} ${d.player}` }),
+      h("span", { text: `${roll}${d.result || "?"}${d.outcome ? " : " + d.outcome : ""}` }));
+  })));
 }
 
 function when(ts) {
@@ -202,11 +218,12 @@ export function init(ctx) {
   facts = h("dl", { class: "facts" });
   list = h("div", { class: "drafts" });
   mem = h("section", { class: "chatmem", "aria-labelledby": "t-chatmem" });
+  draws = h("div", { class: "chatmem" });
   box = h("section", { class: "chatagent", "aria-labelledby": "t-chatagent" },
     h("h3", { id: "t-chatagent", class: "chat-h", text: "Réponses proposées par l'agent de chat" }),
     facts,
     h("div", { class: "row-actions" }, h("label", { class: "toggle", for: "chatauto" }, autoInput, "Mode automatique")),
-    autoNote, list, mem);
+    autoNote, draws, list, mem);
   panel.querySelector(".hint").after(box);
   c.on("chatagent", render);
   setInterval(render, 15000);       // propositions qui deviennent périmées
