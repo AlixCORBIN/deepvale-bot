@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-7"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-8"   # doit égaler D.version dans guard/dvm/dvm.js
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -215,6 +215,47 @@ class Supervisor:
             self.start(field or "Quartz Ring")
         return r
 
+    def buy(self, item, scout=False):
+        """dvm_buy <id> : achat d'un outil, sac ou tenue par le chemin d'un joueur (DVM.buyGo), puis reprise de DVM.
+        Contrôles faits par DVM.buyCheck avant de bouger et juste avant d'acheter : id connu, pas déjà acheté, boutique
+        gérée, matériaux, 30 % de l'argent au plus, réserve de 2.000 pièces. Résultat : BUY_OK ou BUY_FAIL (raison)."""
+        if not isinstance(item, str) or not IDENT.match(item):
+            raise ValueError("identifiant invalide")
+        J = json.dumps
+        self.ensure()
+        why = self.cdp.eval(f"(window.DVM.scouting = {J(scout)}, (r => (window.DVM.scouting = false, r))"
+                            f"(window.DVM.buyCheck({J(item)})))")
+        if why:
+            self.event("BUY_FAIL", id=item, why=str(why)[:160])
+            return f"refusé : {why}"
+        was, field = self.active, self.field
+        if was:
+            self.cdp.eval("(window.DVM.stop(), 'ok')")
+            for _ in range(90):
+                if self.cdp.eval("window.DVM.phase === 'idle'") is True:
+                    break
+                time.sleep(1)
+        try:
+            raw = self.cdp.eval(f"window.DVM.buyGo({J(item)}, {J(scout)})", timeout=300, wait=True)
+            try:
+                r = json.loads(raw) if isinstance(raw, str) else {}
+            except ValueError:
+                r = {}
+            if r.get("ok") and scout:
+                self.event("BUY_SCOUT", id=item, front=r.get("front"))
+            elif r.get("ok"):
+                self.event("BUY_OK", id=item, name=str(r.get("name"))[:40], cost=r.get("cost"),
+                           before=r.get("before"), after=r.get("after"))
+            else:
+                self.event("BUY_FAIL", id=item, why=str(r.get("why") or raw)[:160])
+            self.save_learned()          # présentoirs appris
+        finally:
+            self.go_home()
+            if was:
+                self.active = False
+                self.start(field or FALLBACK_FIELD)
+        return "ok" if r.get("ok") else f"échec : {r.get('why')}"
+
     def stop(self, reason="dvm_stop"):
         self.save_learned()
         try:
@@ -275,6 +316,10 @@ class Supervisor:
         if op == "dvm_stop" and not args:
             self.stop()
             return "ok"
+        if op == "dvm_buy" and len(args) == 1:
+            return self.buy(args[0])
+        if op == "dvm_scout" and len(args) == 1:
+            return self.buy(args[0], scout=True)
         expr = build(op, args)
         if op == "dvm_set" and args[0] != "field":
             self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)

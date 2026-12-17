@@ -154,3 +154,33 @@ def test_trajet_bloque_nouvel_essai_depuis_la_maison(monkeypatch):
     sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")       # deuxième fois en 10 min : repli
     assert [k for k, _ in evs][-1] == "DVM_FIELD_BLOCKED" and started[-1] == "Quartz Ring"
     assert "Emerald Terrace" in sup.bad_fields
+
+
+def _buy_sup(replies):
+    sup, evs, _ = make(replies)
+    sup.ensure = lambda: None
+    sup.go_home = lambda: None
+    sup.save_learned = lambda: None
+    return sup, evs
+
+
+def test_buy_refuse_sans_bouger():
+    sup, evs = _buy_sup(["plus de 30 % de l'argent (20000 / 38000)"])
+    r = sup.command("dvm_buy", ["basket"])
+    assert r.startswith("refusé") and evs[-1][0] == "BUY_FAIL" and "30 %" in evs[-1][1]["why"]
+    assert not any("buyGo" in e for e in sup.cdp.calls)
+
+
+def test_buy_ok():
+    sup, evs = _buy_sup([None, json.dumps({"ok": True, "name": "BUCKET", "cost": 7000,
+                                            "before": {"bagCap": 350}, "after": {"bagCap": 850}})])
+    assert sup.command("dvm_buy", ["bucket"]) == "ok"
+    k, d = evs[-1]
+    assert k == "BUY_OK" and d["after"]["bagCap"] == 850
+
+
+def test_buy_echec_et_id_invalide():
+    sup, evs = _buy_sup([None, json.dumps({"ok": False, "why": "porte fermée ou pas entré"})])
+    assert sup.command("dvm_buy", ["basket"]).startswith("échec") and evs[-1][0] == "BUY_FAIL"
+    with pytest.raises(ValueError):
+        sup.command("dvm_buy", ["x'); alert(1)//"])
