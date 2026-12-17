@@ -126,9 +126,14 @@ def route_prism(b):
 # The Maple Highlands (ouverte le 2026-12-17 02:27, 2.500 pièces). Arrivée par la carte : plateau du torii, au-dessus
 # de la cabane de Goro. Champ des Hot Spring Rocks (améthyste + quartz, entouré de tas de sable) à l'est-nord-est.
 HIGHLANDS_TILE = (640, 505)
-# Mesuré à la main le 2026-12-17 : d'abord à droite du torii (sinon on se coince dans le bosquet), puis l'escalier.
-TO_HOTSPRING = ((160, 20), (160, 20), (200, -40), (170, -60), (150, -40), (180, -40), (150, -120), (120, -60),
-                (50, -50), (40, -80), (150, -60))
+# Mesuré le 2026-12-17. Le bosquet au nord-ouest du bassin d'eau chaude est un cul-de-sac : en montant trop tôt, on s'y
+# coince. Trajet validé : à droite du torii, descente sur la place du bassin, escalier de la place, chemin vers l'est
+# sous le bosquet, recalage sur le bassin (gabarit « hotpool ») au pied de l'escalier du champ, puis 3 pas.
+TO_HOTSPRING_A = ((160, 20), (160, 20), (0, -45), (250, 0))   # -> place du bassin (au-dessus de l'érable), bassin visible
+# Positions relevées pendant le passage réussi (personnage = bassin + décalage) : haut de la place à droite de son
+# escalier, puis au-dessus du bassin, puis au pied de l'escalier du champ. Chaque étape est recalée sur le bassin.
+HOTPOOL_WAYPOINTS = ((-215, -107), (-56, -122), (95, -138))
+TO_HOTSPRING_B = ((50, -50), (40, -80), (150, -60))
 
 
 def go_highlands(b, why="highlands"):
@@ -140,11 +145,19 @@ def go_highlands(b, why="highlands"):
     b.ensure_zoom()
 
 
-def route_hotspring(b):
+def _hotspring_to_stairs(b):
     go_highlands(b)
-    for dx, dy in TO_HOTSPRING:
+    for dx, dy in TO_HOTSPRING_A:
         nav.goto(dx, dy, log=_q)
-    ok = enter_field(b, "any")
+    return all(b.servo("hotpool", off, 0.75, tol=15, rounds=6) for off in HOTPOOL_WAYPOINTS)
+
+
+def route_hotspring(b):
+    if not (_hotspring_to_stairs(b) or _hotspring_to_stairs(b)):   # 2e essai depuis la téléportation
+        return False, "Hot Spring Rocks : bassin non atteint"
+    for dx, dy in TO_HOTSPRING_B:
+        nav.goto(dx, dy, log=_q)
+    ok = enter_field(b, "any", tries=6)
     go_deep(b, "any")
     return ok, None if ok else "Hot Spring Rocks : champ non trouvé"
 
