@@ -33,6 +33,7 @@ CTL = Path(os.environ.get("CHAT_CTL_DIR", "/chat_ctl"))
 MEM = Path(os.environ.get("CHAT_MEMORY_DIR", "/chat_memory"))
 MEM_PLAYERS_MAX = 80
 TONES = ("sympa", "troll", "hostile", "neutre")
+KINDS = ("reply", "ambient", "greet", "announce", "event")
 NOTE_LINE = re.compile(r"^- (\d{4}-\d\d-\d\d \d\d:\d\d) \| ([^|]{1,40}) \| (.+)$")
 DRAFT_ID = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{6}$")
 SEND_MAX_AGE_S = 300          # au-delà, une proposition est périmée (opchat l'ignorerait de toute façon)
@@ -114,6 +115,8 @@ def drafts():
             "reply_to": {"ts": _s(rt.get("ts"), 40), "from": _s(rt.get("from"), 40), "text": _s(rt.get("text"), 300)},
             "flag": _s(d.get("flag"), 20) or None, "blocked": _s(d.get("blocked"), 40) or None,
             "other_bot": bool(d.get("other_bot")), "status": status_of(d, dec),
+            "kind": d.get("kind") if d.get("kind") in KINDS else "reply",
+            "bot_kind": d.get("bot_kind") if d.get("bot_kind") in ("claude", "rival") else None,
             "decided_at": _s((dec or {}).get("ts"), 40) or None, "opchat_id": _s((dec or {}).get("opchat_id"), 64) or None,
             "error": _s((dec or {}).get("error"), 200) or None,
         })
@@ -160,7 +163,7 @@ def memory_view():
 def agent_state():
     st = _read_json(OUT / "state.json") or {}
     keep = ("ts", "running", "disabled", "model", "pseudo_set", "other_bots", "proposals_1h", "calls_1h",
-            "limits", "last_call", "last_error", "memory", "last_memory")
+            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,
         "agent_age_s": _age_s(st.get("ts")) if st else None,

@@ -297,3 +297,17 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   « [message écarté : raison] ». Une vanne déjà faite au même joueur est redemandée une fois, puis bloquée
   (`repeat`). Nos messages comptent comme dits quand `CHAT_SENT` (ou l'écho du serveur) revient dans
   `chat_in/chat.jsonl`. Rien à faire côté jeu. Seuls deepvale-chat et deepvale-web ont été recréés.
+- 2026-12-17 08:30 (session chat) **Agent de chat sociable** (mode automatique actif). Autres bots dans .env :
+  `CHAT_OTHER_BOTS` (deux pseudos) et `CHAT_CLAUDE_BOTS` (celui qui a droit au ton « faux pote » ; l'autre est un rival
+  ordinaire). Les bots sont comparés au pseudo exact de l'émetteur : un pseudo qui contient le nôtre n'est ni un bot, ni
+  nous. Anti-boucle pour chacun (5 échanges puis 15 min). L'agent peut maintenant :
+  - commenter n'importe quel message : une partie seulement est soumise au modèle, au plus 15 appels par heure, un toutes
+    les 90 s ; le modèle répond RIEN le plus souvent ;
+  - saluer un joueur qui arrive, une fois par heure au plus, et réagir aux annonces du serveur ;
+  - se vanter des exploits du bot.
+  Règles : 1 message / 20 s, 30 / h ; jamais deux messages d'affilée sans qu'un joueur ait parlé, sauf un exploit ;
+  seul à parler depuis 10 min : silence ; un joueur vanné 2 fois sans réponse est laissé tranquille.
+  Les exploits passent par `chat_ctx/summary.json` (`events`) : deepvale-web lit bridge/events.log (QUEST_DONE,
+  NPC_TALK avec récompense, ANNOUNCE « QUEST DONE », UNLOCK, NEW_SKILL, NEW_ITEM) et écrit des libellés fabriqués à
+  partir de champs validés, sans texte libre. Seuls les événements survenus depuis le démarrage de l'agent, et depuis
+  moins de 10 min, sont fêtés. Rien à faire côté jeu. deepvale-chat et deepvale-web recréés, deepvale-game non touché.

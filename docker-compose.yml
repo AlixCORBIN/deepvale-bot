@@ -143,7 +143,8 @@ services:
       HTTP_PROXY: http://deepvale-egress:3128
       NO_PROXY: localhost,127.0.0.1
       CHAT_PSEUDO: ${CHAT_PSEUDO:-}             # pseudo du bot dans le jeu (dans .env)
-      CHAT_OTHER_BOTS: ${CHAT_OTHER_BOTS:-}     # pseudos de l'autre bot Claude, séparés par des virgules
+      CHAT_OTHER_BOTS: ${CHAT_OTHER_BOTS:-}     # pseudos exacts des autres bots, séparés par des virgules
+      CHAT_CLAUDE_BOTS: ${CHAT_CLAUDE_BOTS:-}   # parmi eux, l'autre bot Claude (ton « faux pote »)
       CHAT_MODEL: ${CHAT_MODEL:-haiku}
       # Noms de l'opérateur (dans .env) : toute phrase qui les cite est écartée de la mémoire de l'agent.
       CHAT_OPERATOR_NAMES: ${CHAT_OPERATOR_NAMES:-}

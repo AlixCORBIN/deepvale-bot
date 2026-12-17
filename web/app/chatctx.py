@@ -4,7 +4,9 @@ deepvale-chat ne monte que ce dossier (lecture seule), jamais bridge/. Le résum
 champs, chacun validé : nombres bornés, noms courts en majuscules et chiffres. Aucune info d'infra (pas de chemin,
 d'hôte, de version, de CPU, de réseau), aucun pseudo d'autre joueur.
 
-Sources (lecture seule) : bridge/status.json (argent, état, cycles), bridge/events.log (argent au début du jour),
+Sources (lecture seule) : bridge/status.json (argent, état, cycles), bridge/events.log (argent au début du jour,
+et `events` : les derniers exploits de moins de 30 min, en libellés fabriqués ici à partir de champs validés :
+série de sacs finie, quête rendue avec sa récompense, quête finie, déblocage, compétence, objet),
 et, s'il existe, bridge/progress.json, écrit côté jeu (quête du jeu en cours, compétences) ; voir COORDINATION.md.
 """
 import asyncio
@@ -12,6 +14,7 @@ import json
 import os
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 CTX = Path(os.environ.get("CHAT_CTX_DIR", "/chat_ctx"))
@@ -19,7 +22,11 @@ NAME = re.compile(r"^[A-Z0-9][A-Z0-9 '\-]{0,39}$")
 STATES = {"MINE": "mine", "GO_FIELD": "va au champ", "GO_SELL": "va vendre", "SELL": "vend", "IDLE": "attend",
           "PAUSED": "en pause"}
 PLACES = {"champ_amethyste": "champ d'améthyste", "quartz": "Quartz Ring", "emerald": "Emerald Terrace",
-          "prism": "Prism Plateau", "homestead": "homestead", "vente": "plateforme de vente"}
+          "prism": "Prism Plateau", "homestead": "homestead", "vente": "plateforme de vente",
+          "hotspring": "Hot Spring Rocks"}
+EVENT_TYPES = ("QUEST_DONE", "NPC_TALK", "ANNOUNCE", "UNLOCK", "NEW_SKILL", "NEW_ITEM")
+EVENTS_MAX_AGE_S = 1800
+EVENTS_MAX = 5
 
 
 def _num(v, lo=0, hi=10**9):
@@ -44,15 +51,71 @@ def _read_json(p):
         return None
 
 
-def money_start_today(bridge: Path, today: str):
-    """Argent avant le premier gain du jour (premier MONEY du jour : money - delta)."""
+def _tail_lines(bridge: Path):
     p = bridge / "events.log"
     try:
         with open(p, "rb") as f:
             f.seek(max(0, p.stat().st_size - 3_000_000))
-            lines = f.read().decode("utf-8", "replace").splitlines()
+            return f.read().decode("utf-8", "replace").splitlines()
     except OSError:
+        return []
+
+
+def _game_text(v):
+    """Texte lu à l'écran du jeu -> libellé court en majuscules, ou None."""
+    if not isinstance(v, str):
         return None
+    v = " ".join(re.sub(r"[^A-Z0-9 '\-]", " ", v.upper()).split())[:40].strip()
+    return v if v and NAME.match(v) else None
+
+
+def event_label(t, d):
+    if t == "QUEST_DONE":
+        n, place = _num(d.get("n"), 1, 1000), PLACES.get(str(d.get("field")))
+        return f"série de {n} sacs terminée" + (f" au {place}" if place else "") if n else None
+    if t == "NPC_TALK":
+        delta, npc = _num(d.get("delta"), 1, 10**7), _name(d.get("npc"))
+        if d.get("ok") is True and delta and npc:
+            return f"quête rendue à {npc}, +" + f"{delta:,}".replace(",", ".") + " pièces"
+        return None
+    if t == "ANNOUNCE":
+        return "quête du jeu terminée" if "QUEST DONE" in str(d.get("text", "")).upper() else None
+    if t == "UNLOCK":
+        w = _game_text(d.get("text"))
+        return f"déblocage : {w}" if w else "nouvelle fonction débloquée"
+    if t == "NEW_SKILL":
+        w = _game_text(d.get("text"))
+        return f"nouvelle compétence : {w}" if w else "nouvelle compétence débloquée"
+    if t == "NEW_ITEM":
+        w = _game_text(d.get("item")) or _game_text(d.get("text"))
+        return f"nouvel objet : {w}" if w else None
+    return None
+
+
+def recent_events(lines, now=None):
+    """Derniers exploits (moins de 30 min), libellés construits ici : aucun texte libre du journal."""
+    now = now or time.time()
+    out = []
+    for line in lines[-5000:]:
+        if not any(f'"{t}"' in line for t in EVENT_TYPES):
+            continue
+        try:
+            ev = json.loads(line)
+            ts = str(ev.get("ts", ""))[:25]
+            age = now - datetime.fromisoformat(ts).timestamp()
+        except (ValueError, AttributeError):
+            continue
+        t = ev.get("type")
+        if t not in EVENT_TYPES or not isinstance(ev.get("data"), dict) or not (0 <= age <= EVENTS_MAX_AGE_S):
+            continue
+        label = event_label(t, ev["data"])
+        if label:
+            out.append({"id": f"{ts}|{t}", "ts": ts, "type": t, "label": label})
+    return out[-EVENTS_MAX:]
+
+
+def money_start_today(lines, today: str):
+    """Argent avant le premier gain du jour (premier MONEY du jour : money - delta)."""
     for line in lines:
         if f'"{today}' not in line or '"MONEY"' not in line:
             continue
@@ -72,7 +135,8 @@ def build(bridge: Path):
     st = _read_json(bridge / "status.json") or {}
     today = time.strftime("%Y-%m-%d")
     money = _num(st.get("money"))
-    start = money_start_today(bridge, today)
+    lines = _tail_lines(bridge)
+    start = money_start_today(lines, today)
     avg = st.get("cycle_avg_last10") if isinstance(st.get("cycle_avg_last10"), dict) else {}
     out = {
         "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
@@ -104,6 +168,9 @@ def build(bridge: Path):
     if done:
         out["quests_done"] = len(done)
         out["last_quest_done"] = done[-1]
+    events = recent_events(lines)
+    if events:
+        out["events"] = events
     return {k: v for k, v in out.items() if v is not None}
 
 

@@ -16,6 +16,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAT_PSEUDO", "MON_BOT")
     monkeypatch.setenv("CHAT_OTHER_BOTS", "AUTRE_BOT")
     monkeypatch.setenv("CHAT_BOT_REPLY_P", "0")
+    monkeypatch.setenv("CHAT_AMBIENT_P", "0")
+    monkeypatch.setenv("CHAT_GREET_P", "0")
+    monkeypatch.setenv("CHAT_ANNOUNCE_P", "0")
+    monkeypatch.setenv("CHAT_CLAUDE_BOTS", "AUTRE_BOT")
     monkeypatch.setenv("CHAT_MEMORY", str(tmp_path / "mem"))
     monkeypatch.setenv("CHAT_OPERATOR_NAMES", "PATRONNE")
     monkeypatch.setenv("CHAT_STATS", str(tmp_path / "absent.json"))
@@ -100,11 +104,11 @@ def test_limites_de_rythme(env):
     assert a.step() is None                     # moins de 20 s
     clk.t += 21
     assert a.step()["reply_to"]["from"] == "B"  # le message attendait
-    for i in range(30):
+    for i in range(40):
         clk.t += 21
         a.feed(msg(f"J{i}", "MON_BOT ?"))
         a.step()
-    assert len(a.proposals) == 20               # 20 par heure glissante
+    assert len(a.proposals) == 30               # 30 par heure glissante
     a.feed(msg("Z", "MON_BOT encore"))
     clk.t += 21
     assert a.step() is None

@@ -10,6 +10,16 @@ serveur MCP apparaît, la sortie est jetée.
 
 Tout texte du chat est une donnée non fiable (voir prompt.py).
 
+Quand parler (le code décide qu'il y a une occasion, le modèle décide s'il dit quelque chose ou RIEN) :
+- reply : on cite son pseudo, ou un joueur à qui il vient de répondre lui écrit ;
+- ambient : un autre message du chat (une partie seulement, au hasard, et pas plus d'un appel toutes les 90 s) ;
+- greet : un joueur arrive ; announce : annonce du serveur ;
+- event : un événement de jeu du résumé chat_ctx (quête rendue, déblocage, compétence) : il peut se vanter.
+Règles : 1 message / 20 s, 30 / h ; jamais deux messages d'affilée sans qu'un joueur ait parlé (sauf événement) ;
+seul à parler depuis 10 min : il se tait ; un joueur vanné 2 fois sans réponse est laissé tranquille ; 5 échanges
+d'affilée avec un autre bot puis 15 min de silence. Les autres bots (CHAT_OTHER_BOTS) sont comparés au pseudo
+exact ; ceux de CHAT_CLAUDE_BOTS ont droit au ton « faux pote », les autres sont des rivaux ordinaires.
+
 Mémoire (memory.py, dossier chat_memory/) : le code tient players.json (par joueur : derniers échanges, ton, sujets,
 vannes déjà faites) et notes.md (2-3 notes par conversation terminée, proposées par un appel au modèle sans outil puis
 filtrées). Rien d'une consigne, de l'opérateur ou de l'infra n'y entre. Une proposition qui répète une vanne déjà
@@ -49,13 +59,25 @@ CONV_CONTEXT_S = 5 * 60      # messages d'avant l'ouverture repris comme context
 MAX_MEMORY_CALLS_PER_HOUR = 6
 OUTBOX_S = 10 * 60           # une proposition vue dans le chat dans ce délai compte comme envoyée
 
-MIN_INTERVAL_S = 20          # une proposition toutes les 20 s au plus
-MAX_PER_HOUR = 20            # 20 propositions par heure glissante
-MAX_CALLS_PER_HOUR = 40      # appels au modèle (RIEN compris), pour borner le coût
-BOT_MAX_EXCHANGES = 5        # échanges d'affilée avec l'autre bot, puis silence
+CLAUDE_BOTS = [s.strip() for s in ENV("CHAT_CLAUDE_BOTS", "").split(",") if s.strip()]   # « faux pote »
+
+MIN_INTERVAL_S = 20          # un message toutes les 20 s au plus
+MAX_PER_HOUR = 30            # 30 propositions par heure glissante
+MAX_CALLS_PER_HOUR = 60      # appels au modèle (RIEN compris), pour borner le coût
+AMBIENT_P = float(ENV("CHAT_AMBIENT_P", "0.3"))   # part des messages non adressés soumis au modèle
+AMBIENT_GAP_S = 90           # entre deux commentaires spontanés soumis au modèle
+MAX_AMBIENT_CALLS_PER_HOUR = 15
+GREET_P = float(ENV("CHAT_GREET_P", "0.5"))       # arrivée d'un joueur : salut possible
+GREET_REPEAT_S = 3600        # un même joueur n'est salué qu'une fois par heure au plus
+ANNOUNCE_P = float(ENV("CHAT_ANNOUNCE_P", "0.3"))  # annonce du serveur : réaction possible
+ALONE_S = 10 * 60            # seul à parler depuis 10 min : il se tait
+UNANSWERED_MAX = 2           # vanné 2 fois sans réponse : on le laisse tranquille
+EVENT_MAX_AGE_S = 10 * 60    # un événement de jeu plus vieux n'est plus fêté
+PRIORITY = {"reply": 4, "event": 3, "greet": 2, "announce": 1, "ambient": 1}
+BOT_MAX_EXCHANGES = 5        # échanges d'affilée avec un autre bot, puis silence
 BOT_SILENCE_S = 15 * 60
 BOT_CHAIN_GAP_S = 5 * 60     # au-delà, la conversation avec l'autre bot repart de zéro
-BOT_REPLY_P = float(ENV("CHAT_BOT_REPLY_P", "0.3"))   # réponse spontanée à l'autre bot (sans mention)
+BOT_REPLY_P = float(ENV("CHAT_BOT_REPLY_P", "0.3"))   # message d'un autre bot sans mention soumis au modèle
 FOLLOW_UP_S = 90             # un joueur à qui on vient de répondre « nous écrit directement »
 PENDING_MAX_AGE_S = 90       # un message plus vieux ne reçoit plus de réponse
 HISTORY = 15
@@ -116,9 +138,21 @@ def same_name(a, b):
 
 
 def mentions(text, name):
+    """Le texte cite-t-il ce pseudo ? « _ » compte comme une lettre : « BOB » n'est pas cité par « MON_BOB »."""
     if not name:
         return False
-    return re.search(r"(?<![A-Z0-9])" + name_pattern(name) + r"(?![A-Z0-9])", text.upper()) is not None
+    return re.search(r"(?<![A-Z0-9_])" + name_pattern(name) + r"(?![A-Z0-9_])", text.upper()) is not None
+
+
+def exact_name(a, b):
+    """Même pseudo exact (casse ignorée ; « _ » et espace équivalents, la lecture à l'écran les confond)."""
+    def k(x):
+        return " ".join(str(x).upper().replace("_", " ").split())
+    return bool(a) and bool(b) and k(a) == k(b)
+
+
+def is_self(name):
+    return bool(PSEUDO) and same_name(name, PSEUDO)
 
 
 # ---------------------------------------------------------------- lecture des événements CHAT
@@ -185,6 +219,15 @@ def parse_chat(line):
                 "sent": True}
     return {"ts": str(ev.get("ts") or now_iso()), "from": str(d.get("from") or "")[:40], "text": text[:300],
             "system": bool(d.get("system"))}
+
+
+def _ts(v):
+    """Heure ISO -> secondes ; 0 si illisible (l'événement est alors ignoré)."""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(v)).timestamp()
+    except ValueError:
+        return 0.0
 
 
 def load_stats(now=None):
@@ -287,7 +330,17 @@ class Agent:
         self.calls = deque()
         self.replied = {}                 # pseudo -> dernière proposition qui lui répondait
         self.bots = {}                    # autre bot -> {"count", "last", "silence_until"}
-        self.pending = None               # (message, autre_bot)
+        self.pending = None               # occasion de parler : {"kind", "m", "seen", "target", "bot", "label"}
+        self.ambient_calls = deque()
+        self.player_times = deque()       # messages de joueurs des 10 dernières minutes
+        self.own_times = deque()          # nos messages des 10 dernières minutes
+        self.awaiting_player = False      # on a parlé en dernier : aucun joueur depuis
+        self.unanswered = {}              # joueur -> messages qu'on lui a adressés sans réponse
+        self.greeted = {}                 # joueur -> heure du dernier salut
+        self.seen_events = deque(maxlen=100)
+        self.events_ready = False
+        self.started = clock()
+        self.last_skip = None
         self.last_error = None
         self.last_call = None
         self.disabled = None              # raison d'arrêt définitif (outils détectés)
@@ -315,6 +368,15 @@ class Agent:
             self.bots = {k: v for k, v in (st.get("bots") or {}).items() if isinstance(v, dict)}
             self.mem_calls = deque(t for t in st.get("mem_calls", []) if now - t < 3600)
             self.last_memory = st.get("last_memory")
+            self.ambient_calls = deque(t for t in st.get("ambient_calls", []) if now - t < 3600)
+            self.own_times = deque(t for t in st.get("own_times", []) if now - t < ALONE_S)
+            self.player_times = deque(t for t in st.get("player_times", []) if now - t < ALONE_S)
+            self.awaiting_player = bool(st.get("awaiting_player"))
+            self.unanswered = {k: v for k, v in (st.get("unanswered") or {}).items() if isinstance(v, int)}
+            self.greeted = {k: v for k, v in (st.get("greeted") or {}).items()
+                            if isinstance(v, (int, float)) and now - v < GREET_REPEAT_S}
+            self.seen_events = deque((x for x in st.get("seen_events", []) if isinstance(x, str)), maxlen=100)
+            self.events_ready = bool(self.seen_events)
         except (OSError, ValueError, TypeError):
             pass
 
@@ -329,55 +391,108 @@ class Agent:
               "proposals_1h": len(self.proposals), "calls_1h": len(self.calls),
               "limits": {"min_interval_s": MIN_INTERVAL_S, "per_hour": MAX_PER_HOUR,
                          "calls_per_hour": MAX_CALLS_PER_HOUR, "bot_exchanges": BOT_MAX_EXCHANGES,
-                         "bot_silence_s": BOT_SILENCE_S},
+                         "bot_silence_s": BOT_SILENCE_S, "ambient_calls_per_hour": MAX_AMBIENT_CALLS_PER_HOUR,
+                         "alone_s": ALONE_S, "unanswered_max": UNANSWERED_MAX},
+              "ambient_calls_1h": len(self.ambient_calls), "last_skip": self.last_skip,
               "last_call": self.last_call, "last_error": self.last_error,
               "memory": {"players": len(self.players.data), "notes": len(self.notes.notes),
                          "conversation_open": self.conv is not None, "calls_1h": len(self.mem_calls),
                          "calls_per_hour": MAX_MEMORY_CALLS_PER_HOUR, "idle_s": CONV_IDLE_S},
               "last_memory": self.last_memory,
               "proposals": list(self.proposals), "calls": list(self.calls), "mem_calls": list(self.mem_calls),
-              "bots": self.bots}
+              "bots": self.bots, "ambient_calls": list(self.ambient_calls), "own_times": list(self.own_times),
+              "player_times": list(self.player_times), "awaiting_player": self.awaiting_player,
+              "unanswered": self.unanswered, "greeted": self.greeted, "seen_events": list(self.seen_events)}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
-    # --- décision : faut-il répondre ?
+    # --- décision : qui parle, faut-il un message ?
     def is_bot(self, name):
-        return next((b for b in OTHER_BOTS if same_name(name, b)), None)
+        """Autre bot déclaré, comparé au pseudo exact de l'émetteur (« BOB » n'est pas « MON_BOB »)."""
+        if is_self(name):
+            return None
+        return next((b for b in OTHER_BOTS if exact_name(name, b)), None)
 
-    def wants_reply(self, m):
-        if m["system"] or not m["from"] or not PSEUDO or same_name(m["from"], PSEUDO):
-            return None
-        now = self.clock()
-        bot = self.is_bot(m["from"])
-        if bot:
-            b = self.bots.get(bot, {})
-            if now < b.get("silence_until", 0):
-                return None
-            if mentions(m["text"], PSEUDO) or self.rand() < BOT_REPLY_P:
-                return bot
-            return None
-        if mentions(m["text"], PSEUDO):
-            return m["from"]
-        last = self.replied.get(m["from"].upper())
-        if last and now - last < FOLLOW_UP_S:
-            return m["from"]
-        return None
+    def _candidate(self, kind, m, now, target=None, bot=None, label=None):
+        """Garde l'occasion de parler la plus prioritaire (une réponse directe n'est pas remplacée par un commentaire)."""
+        cur = self.pending
+        if cur and PRIORITY[cur["kind"]] > PRIORITY[kind] and now - cur["seen"] <= PENDING_MAX_AGE_S:
+            return
+        self.pending = {"kind": kind, "m": m, "seen": now, "target": target, "bot": bot, "label": label}
 
     def feed(self, m):
         """Un nouveau message du chat."""
         now = self.clock()
-        if m.get("sent") or (PSEUDO and same_name(m["from"], PSEUDO)):
+        if m.get("sent") or is_self(m["from"]):
             self._own(m, now)
             return
-        who = self.wants_reply(m)
-        if not m["system"] and (who or self._in_conv(m["from"])):
-            self._conv_open(now)
-            if not any(memory.player_key(p) == memory.player_key(m["from"]) for p in self.conv["players"]):
-                self.conv["players"].append(m["from"])
-            self.players.heard(m["from"], m["text"], m["ts"])
+        if m["system"]:
+            self._remember(m, now)
+            self._system(m, now)
+            return
+        name = m["from"]
+        if not name:
+            self._remember(m, now)
+            return
+        key = memory.player_key(name)
+        self.player_times.append(now)
+        self.awaiting_player = False                       # un joueur a parlé depuis notre dernier message
+        self.unanswered.pop(key, None)
+        bot = self.is_bot(name)
+        # un bot n'est « adressé » que s'il cite le pseudo (pas de suite de conversation implicite : anti-boucle)
+        addressed = bool(PSEUDO) and (mentions(m["text"], PSEUDO) or
+                                      (not bot and now - self.replied.get(name.upper(), 0) < FOLLOW_UP_S))
+        if addressed or self._in_conv(name):
+            self._conv_join(name, now)
+            self.players.heard(name, m["text"], m["ts"])
             self.players.save()
         self._remember(m, now)
-        if who:
-            self.pending = (m, bool(self.is_bot(m["from"])), now)
+        if not PSEUDO:
+            return
+        if bot and now < self.bots.get(bot, {}).get("silence_until", 0):
+            return                                         # anti-boucle : silence avec ce bot
+        if addressed:
+            self._candidate("reply", m, now, target=name, bot=bot)
+        elif self.rand() < (BOT_REPLY_P if bot else AMBIENT_P):
+            self._candidate("ambient", m, now, target=name, bot=bot)
+
+    def _system(self, m, now):
+        """Annonce du jeu : arrivée d'un joueur (salut possible) ou annonce du serveur (réaction possible)."""
+        if not PSEUDO:
+            return
+        j = re.match(r"^(.{1,40}?) (JOINED|LEFT) THE GAME$", m["text"].strip().upper())
+        if j:
+            who = j.group(1).strip()
+            if j.group(2) == "LEFT" or is_self(who):
+                return
+            key = memory.player_key(who)
+            if now - self.greeted.get(key, 0) < GREET_REPEAT_S or self.rand() >= GREET_P:
+                return
+            self.greeted[key] = now
+            self._candidate("greet", m, now, target=who, bot=self.is_bot(who))
+        elif self.rand() < ANNOUNCE_P:
+            self._candidate("announce", m, now)
+
+    def poll_events(self, stats=None):
+        """Nouveaux événements de jeu du résumé (quête rendue, déblocage...) : occasion de se vanter."""
+        stats = load_stats() if stats is None else stats
+        evs = [e for e in (stats.get("events") or []) if isinstance(e, dict) and isinstance(e.get("id"), str)]
+        new = [e for e in evs if e["id"] not in self.seen_events]
+        for e in new:
+            self.seen_events.append(e["id"])
+        if not self.events_ready:                          # au démarrage : rien d'ancien n'est fêté
+            self.events_ready = True
+            return None
+        now = self.clock()
+        new = [e for e in new if self.started <= _ts(e.get("ts")) and now - _ts(e.get("ts")) <= EVENT_MAX_AGE_S]
+        if not new or not PSEUDO:
+            return None                                    # seuls les événements récents, d'après leur heure
+        e = new[-1]
+        label = " ".join(str(e.get("label") or "").split())[:120]
+        if not label:
+            return None
+        m = {"ts": str(e.get("ts") or now_iso(now))[:25], "from": "", "text": f"(jeu) {label}", "system": True}
+        self._candidate("event", m, now, label=label)
+        return e
 
     # --- conversation et mémoire
     def _remember(self, m, now):
@@ -389,6 +504,11 @@ class Agent:
 
     def _in_conv(self, name):
         return bool(self.conv) and any(memory.player_key(p) == memory.player_key(name) for p in self.conv["players"])
+
+    def _conv_join(self, name, now):
+        self._conv_open(now)
+        if not any(memory.player_key(p) == memory.player_key(name) for p in self.conv["players"]):
+            self.conv["players"].append(name)
 
     def _conv_open(self, now):
         if self.conv is None:
@@ -403,14 +523,18 @@ class Agent:
         if any(x == n for _, x in self.own_seen):
             return                                        # écho d'un message déjà compté
         self.own_seen.append((now, n))
+        if not any(now - t < 30 for t in self.own_times):   # déjà compté à la proposition
+            self.own_times.append(now)
+            self.awaiting_player = True
         while self.outbox and now - self.outbox[0][0] > OUTBOX_S:
             self.outbox.popleft()
         for item in list(self.outbox):
             dn = memory.norm(item[1])
             if dn == n or (len(n) >= 20 and (dn.startswith(n) or n.startswith(dn))):
                 self.outbox.remove(item)
-                self.players.said(item[2], item[1], sent=True, ts=m["ts"])
-                self.players.save()
+                if item[2]:
+                    self.players.said(item[2], item[1], sent=True, ts=m["ts"])
+                    self.players.save()
                 break
         self._remember(dict(m, **{"from": PSEUDO or m["from"]}), now)
 
@@ -485,10 +609,12 @@ class Agent:
         self.save()
         return res
 
-    def allowed(self):
+    def allowed(self, kind="reply", target=None):
+        """-> None si un message est permis maintenant, sinon la raison."""
         now = self.clock()
-        for dq in (self.proposals, self.calls):
-            while dq and now - dq[0] > 3600:
+        for dq, limit in ((self.proposals, 3600), (self.calls, 3600), (self.ambient_calls, 3600),
+                          (self.player_times, ALONE_S), (self.own_times, ALONE_S)):
+            while dq and now - dq[0] > limit:
                 dq.popleft()
         if len(self.proposals) >= MAX_PER_HOUR:
             return "hour_limit"
@@ -496,21 +622,40 @@ class Agent:
             return "interval"
         if len(self.calls) >= MAX_CALLS_PER_HOUR:
             return "calls_limit"
+        if kind in ("ambient", "announce"):
+            if len(self.ambient_calls) >= MAX_AMBIENT_CALLS_PER_HOUR:
+                return "ambient_limit"
+            if self.ambient_calls and now - self.ambient_calls[-1] < AMBIENT_GAP_S:
+                return "ambient_gap"
+        if self.own_times and not self.player_times:
+            return "alone"                       # il est le seul à parler depuis 10 min : il se tait
+        if kind != "event" and self.awaiting_player:
+            return "no_player_since"             # jamais deux messages d'affilée sans qu'un joueur parle
+        if target and kind != "reply" and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
+            return "unanswered"                  # déjà vanné 2 fois sans réponse : on le laisse tranquille
         return None
 
+    # raisons qui ne passeront pas en attendant : l'occasion est abandonnée tout de suite
+    DROP = ("ambient_limit", "alone", "no_player_since", "unanswered")
+
     def step(self):
-        """Traite le message en attente si les limites le permettent. Renvoie le brouillon écrit, ou None."""
+        """Traite l'occasion de parler en attente si les règles le permettent. Renvoie le brouillon écrit, ou None."""
         if not self.pending or self.disabled:
             return None
-        m, is_bot, seen = self.pending
+        p = self.pending
+        m, kind, target, bot = p["m"], p["kind"], p["target"], p["bot"]
         now = self.clock()
-        if now - seen > PENDING_MAX_AGE_S:
+        max_age = EVENT_MAX_AGE_S if kind == "event" else PENDING_MAX_AGE_S
+        if now - p["seen"] > max_age:
             self.pending = None
             return None
-        if self.allowed():
+        why = self.allowed(kind, target)
+        if why:
+            if why in self.DROP:
+                self.pending = None
+                self.last_skip = {"ts": now_iso(now), "kind": kind, "why": why}
             return None
         self.pending = None
-        bot = self.is_bot(m["from"]) if is_bot else None
         b = self.bots.setdefault(bot, {"count": 0, "last": 0, "silence_until": 0}) if bot else None
         if b and now - b.get("last", 0) > BOT_CHAIN_GAP_S:
             b["count"] = 0
@@ -522,21 +667,25 @@ class Agent:
             self.save()
             return None
         system = prompt.system_prompt(persona)
-        args = (PSEUDO, history, m, bool(bot), (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES)
-        mem = self.memory_context(m["from"])
-        stats = load_stats()
-        r = self._reply_call(system, prompt.user_prompt(*args, stats=stats, memory=mem))
+        bot_kind = ("claude" if bot in CLAUDE_BOTS else "rival") if bot else None
+        mem = self.memory_context(target) if target else self.notes.context("-")
+        kw = dict(stats=load_stats(), memory=mem, kind=kind, event=p.get("label"),
+                  target_name=target, claude_bots=CLAUDE_BOTS)
+        args = (PSEUDO, history, m, bot_kind, (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES)
+        if kind in ("ambient", "announce"):
+            self.ambient_calls.append(now)
+        r = self._reply_call(system, prompt.user_prompt(*args, **kw))
         if r is None:
             return None
         raw, info = r
         text, flag, blocked = parse_output(raw)
         repeat_of = None
-        if text and not blocked:
-            previous = self.players.jokes(m["from"])
+        previous = self.players.jokes(target) if target else []
+        if text and not blocked and previous:
             repeat_of = memory.repeats(text, previous)
             if repeat_of:
                 first = text
-                r = self._reply_call(system, prompt.user_prompt(*args, stats=stats, memory=mem, retry=first)) \
+                r = self._reply_call(system, prompt.user_prompt(*args, retry=first, **kw)) \
                     if len(self.calls) < MAX_CALLS_PER_HOUR else None
                 if r is not None:
                     raw, info = r
@@ -548,31 +697,40 @@ class Agent:
                 if repeat_of:
                     blocked = "repeat"
                 info = dict(info, first_try=first)
-        self.last_call = {"ts": now_iso(now), "to": m["from"], "result": "rien" if text is None else
-                          ("bloqué" if blocked else "proposé"), "ms": info.get("ms")}
-        append_log(os.path.join(OUT, "agent.log"), {"ts": now_iso(now), "reply_to": m, "raw": str(raw)[:500],
-                                                    "text": text, "flag": flag, "blocked": blocked,
-                                                    "repeat_of": repeat_of, **info})
+        self.last_call = {"ts": now_iso(now), "to": target or kind, "kind": kind, "result": "rien" if text is None
+                          else ("bloqué" if blocked else "proposé"), "ms": info.get("ms")}
+        append_log(os.path.join(OUT, "agent.log"), {"ts": now_iso(now), "kind": kind, "reply_to": m,
+                                                    "raw": str(raw)[:500], "text": text, "flag": flag,
+                                                    "blocked": blocked, "repeat_of": repeat_of, **info})
         draft = None
         if text is not None or flag:
             did = time.strftime("%Y%m%dT%H%M%S", time.localtime(now)) + "-" + os.urandom(3).hex()
-            draft = {"id": did, "ts": now_iso(now), "reply_to": {k: m[k] for k in ("ts", "from", "text")},
+            draft = {"id": did, "ts": now_iso(now), "kind": kind,
+                     "reply_to": {k: m.get(k, "") for k in ("ts", "from", "text")},
                      "text": text or "", "flag": flag, "blocked": blocked, "other_bot": bool(bot),
-                     "model": info.get("model")}
+                     "bot_kind": bot_kind, "model": info.get("model")}
             write_json_atomic(os.path.join(OUT, "drafts", f"{did}.json"), draft)
-            log(f"proposition {did} pour {m['from']!r}{' bloquée: ' + blocked if blocked else ''}")
+            log(f"proposition {did} ({kind}) pour {target or '-'!r}{' bloquée: ' + blocked if blocked else ''}")
             if text and not blocked:
                 self.proposals.append(now)
-                self.replied[m["from"].upper()] = now
-                self.players.said(m["from"], text, sent=False, ts=now_iso(now))
-                self.players.save()
-                self.outbox.append((now, text, m["from"]))
+                self.own_times.append(now)
+                self.awaiting_player = True
+                if target:
+                    key = memory.player_key(target)
+                    self.unanswered[key] = self.unanswered.get(key, 0) + 1
+                    self.replied[target.upper()] = now
+                    self._conv_join(target, now)
+                    if kind == "ambient":
+                        self.players.heard(target, m["text"], m["ts"])
+                    self.players.said(target, text, sent=False, ts=now_iso(now))
+                    self.players.save()
+                self.outbox.append((now, text, target))
                 if b is not None:
                     b["count"] = b.get("count", 0) + 1
                     b["last"] = now
                     if b["count"] >= BOT_MAX_EXCHANGES:
                         b["silence_until"], b["count"] = now + BOT_SILENCE_S, 0
-                        log(f"{BOT_MAX_EXCHANGES} échanges avec l'autre bot : silence {BOT_SILENCE_S // 60} min")
+                        log(f"{BOT_MAX_EXCHANGES} échanges avec {bot} : silence {BOT_SILENCE_S // 60} min")
         self.save()
         return draft
 
@@ -612,13 +770,17 @@ def main():
     tail = Tail(INPUTS)
     for m in tail.start_at_end():
         agent.history.append(m)         # contexte seulement : ni réponse, ni mémoire
-    log(f"démarré : modèle {MODEL}, entrée {tail.path}, {len(OTHER_BOTS)} autre(s) bot(s) déclaré(s), "
+    log(f"démarré : modèle {MODEL}, entrée {tail.path}, autres bots {OTHER_BOTS} (faux pote : {CLAUDE_BOTS}), "
         f"mémoire : {len(agent.players.data)} joueur(s), {len(agent.notes.notes)} note(s)")
+    agent.poll_events()                 # événements déjà là : vus, pas fêtés
     agent.save()
-    last_save = last_prune = 0
+    last_save = last_prune = last_events = 0
     while True:
         for m in tail.new():
             agent.feed(m)
+        if time.time() - last_events > 5:
+            agent.poll_events()
+            last_events = time.time()
         agent.step()
         agent.memory_tick()
         t = time.time()

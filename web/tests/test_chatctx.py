@@ -39,3 +39,31 @@ def test_resume_sans_sources(client, tmp_path, monkeypatch):
     (client.bridge / "status.json").unlink()
     d = chatctx.build(client.bridge)
     assert set(d) == {"ts"}
+
+
+def test_exploits_recents(client, tmp_path, monkeypatch):
+    from app import chatctx
+    now = time.time()
+
+    def ev(age, t, d):
+        ts = time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(now - age))
+        return json.dumps({"ts": ts, "type": t, "data": d})
+    lines = [
+        ev(4000, "NPC_TALK", {"npc": "flint", "ok": True, "delta": 900}),                 # trop vieux
+        ev(600, "QUEST_DONE", {"field": "quartz", "n": 6, "done": 6}),
+        ev(500, "NPC_TALK", {"npc": "bram", "ok": True, "delta": 1600, "snaps": "npc/x.jpg"}),
+        ev(450, "NPC_TALK", {"npc": "flint", "ok": True, "delta": None}),                 # pas de récompense lue
+        ev(400, "ANNOUNCE", {"text": "QUEST DONE! RETURN TO FLIN", "capture": "a.jpg"}),
+        ev(350, "ANNOUNCE", {"text": "ALIX_CLAUDE IS THE WORST"}),                         # annonce quelconque
+        ev(300, "NEW_SKILL", {"slot": 2, "what": "case occupée"}),
+        ev(200, "UNLOCK", {"text": "SKILL UNLOCKED: DASH /srv/x"}),
+        ev(100, "SOLD", {"units": 20}),
+    ]
+    out = chatctx.recent_events(lines, now)
+    labels = [e["label"] for e in out]
+    assert labels == ["série de 6 sacs terminée au Quartz Ring", "quête rendue à BRAM, +1.600 pièces",
+                      "quête du jeu terminée", "nouvelle compétence débloquée", "déblocage : SKILL UNLOCKED DASH SRV X"]
+    assert out[0]["id"].endswith("|QUEST_DONE") and len(out) == chatctx.EVENTS_MAX
+    text = json.dumps(out)
+    for bad in ("jpg", "snaps", "WORST", "/srv"):
+        assert bad not in text, bad

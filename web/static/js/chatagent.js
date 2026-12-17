@@ -5,6 +5,7 @@ import { h, btn, clear, hhmmss, ago } from "./dom.js";
 let c = null;
 let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
+const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit" };
 const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
 const SEND_MAX_AGE_S = 300;
 
@@ -41,7 +42,8 @@ function draftEl(d, writable) {
   const st = statusOf(d);
   const tags = [h("span", { class: "da-tag" + (st === "pending" ? " da-tag--accent" : ""), text: STATUS[st] || st })];
   if (d.flag) tags.push(h("span", { class: "da-tag da-tag--signal", text: "À signaler" }));
-  if (d.other_bot) tags.push(h("span", { class: "da-tag", text: "Autre bot" }));
+  if (d.kind && d.kind !== "reply") tags.push(h("span", { class: "da-tag", text: KIND[d.kind] || d.kind }));
+  if (d.other_bot) tags.push(h("span", { class: "da-tag", text: d.bot_kind === "claude" ? "Autre bot Claude" : "Autre bot" }));
   if (d.blocked) tags.push(h("span", { class: "da-mono-sm", text: `motif : ${d.blocked}` }));
   if (d.error) tags.push(h("span", { class: "da-mono-sm", text: d.error }));
   const rt = d.reply_to || {};
@@ -85,6 +87,10 @@ function render() {
       ...fact("Propositions (1 h)", `${a.proposals_1h ?? 0} / ${lim.per_hour ?? "?"}, une toutes les ${lim.min_interval_s ?? "?"} s au plus`),
       ...fact("Appels au modèle (1 h)", `${a.calls_1h ?? 0} / ${lim.calls_per_hour ?? "?"}`),
       ...fact("Dernier appel", a.last_call ? `${hhmmss(a.last_call.ts)}, ${a.last_call.result}, ${a.last_call.ms ?? "?"} ms` : "aucun"));
+    const SKIP = { ambient_limit: "trop de commentaires spontanés cette heure", alone: "seul à parler depuis 10 min",
+      no_player_since: "aucun joueur n'a parlé depuis son dernier message", unanswered: "joueur déjà vanné 2 fois sans réponse" };
+    facts.append(...fact("Commentaires spontanés (1 h)", `${a.ambient_calls_1h ?? 0} / ${lim.ambient_calls_per_hour ?? "?"} appels`));
+    if (a.last_skip) facts.append(...fact("Dernier silence imposé", `${hhmmss(a.last_skip.ts)}, ${SKIP[a.last_skip.why] || a.last_skip.why}`));
     if (a.memory) {
       const m = a.memory;
       facts.append(...fact("Mémoire", `${m.players ?? 0} joueur(s), ${m.notes ?? 0} note(s), ` +
@@ -109,7 +115,7 @@ function render() {
   const items = (s && s.drafts) || [];
   for (const d of items.slice().reverse()) list.appendChild(draftEl(d, s.writable));
   if (!items.length) list.appendChild(h("p", { class: "empty",
-    text: "Aucune proposition. L'agent ne répond que si on cite son pseudo, si on lui répond, ou parfois à l'autre bot." }));
+    text: "Aucune proposition. L'agent répond quand on le cite, commente parfois le chat, salue des arrivants et fête les exploits du bot ; le plus souvent, il se tait." }));
   renderMemory(s && s.memory);
 }
 
