@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, chatagent, security
+from . import actions, chatagent, chatctx, security
 
 BRIDGE = Path(os.environ.get("BRIDGE_DIR", "/bridge"))
 REPO = Path(os.environ.get("REPO_DIR", "/repo"))
@@ -395,6 +395,7 @@ app.include_router(chatagent.router)
 @app.on_event("startup")
 async def start_chat_auto():
     app.state.chat_auto = asyncio.create_task(chatagent.auto_loop())
+    app.state.chat_ctx = asyncio.create_task(chatctx.loop(BRIDGE))
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 

@@ -212,3 +212,22 @@ def test_lecture_du_journal_et_rotation(env):
     os.replace(log, str(log) + ".1")
     log.write_text(ev("CHAT", {"from": "D", "text": "APRES ROTATION"}))
     assert [m["text"] for m in t.new()] == ["APRES ROTATION"]
+
+
+def test_resume_de_l_etat(env, tmp_path, monkeypatch):
+    c, _ = env
+    import prompt
+    p = tmp_path / "summary.json"
+    p.write_text(json.dumps({"money": 10540, "money_today": 1200, "activity": "mine", "crystals_per_hour": 1053,
+                             "quest": {"name": "PRISM PICKER", "done": 40, "goal": 200}, "last_skill": "SLASH"}))
+    monkeypatch.setattr(c, "STATS", str(p))
+    calls = []
+    a = c.Agent(call=fake(calls=calls), clock=Clock())
+    a.feed(msg("J", "MON_BOT T'EN ES OU ?"))
+    a.step()
+    user = calls[0][1]
+    assert "argent (pièces) : 10.540" in user and "PRISM PICKER (40/200)" in user and "SLASH" in user
+    assert "n'invente aucun autre chiffre" in user
+    os.utime(p, (0, 0))                                  # résumé périmé : rien n'est donné
+    assert c.load_stats() == {}
+    assert "inconnu" in prompt.user_prompt("MON_BOT", [], msg("J", "?"), False, 1, 5, stats={})

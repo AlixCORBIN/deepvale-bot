@@ -31,6 +31,8 @@ INPUTS = [p for p in ENV("CHAT_IN", "/chat_in/chat.jsonl,/chat_in/events.log").s
 OUT = ENV("CHAT_OUT", "/chat_out")
 CLAUDE = ENV("CHAT_CLAUDE_CMD", "claude")
 WORKDIR = ENV("CHAT_WORKDIR", "/tmp/work")
+STATS = ENV("CHAT_STATS", "/chat_ctx/summary.json")
+STATS_MAX_AGE_S = 600        # un résumé plus vieux n'est pas donné au modèle
 
 MIN_INTERVAL_S = 20          # une proposition toutes les 20 s au plus
 MAX_PER_HOUR = 20            # 20 propositions par heure glissante
@@ -165,6 +167,18 @@ def parse_chat(line):
         return None
     return {"ts": str(ev.get("ts") or now_iso()), "from": str(d.get("from") or "")[:40], "text": text[:300],
             "system": bool(d.get("system"))}
+
+
+def load_stats(now=None):
+    """Résumé de l'état du bot, s'il est frais (sinon {} : le modèle reste vague)."""
+    try:
+        if (now or time.time()) - os.path.getmtime(STATS) > STATS_MAX_AGE_S:
+            return {}
+        with open(STATS, encoding="utf-8") as f:
+            v = json.load(f)
+        return v if isinstance(v, dict) else {}
+    except (OSError, ValueError):
+        return {}
 
 
 # ---------------------------------------------------------------- appel au modèle
@@ -356,7 +370,8 @@ class Agent:
             self.last_error = "PERSONA.md illisible"
             self.save()
             return None
-        user = prompt.user_prompt(PSEUDO, history, m, bool(bot), (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES)
+        user = prompt.user_prompt(PSEUDO, history, m, bool(bot), (b or {}).get("count", 0) + 1, BOT_MAX_EXCHANGES,
+                                  stats=load_stats())
         self.calls.append(now)
         try:
             raw, info = self.call(prompt.system_prompt(persona), user)

@@ -272,3 +272,16 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   pas d'ANNOUNCE de nouveauté pour une ligne de chat colorée. Un pseudo vert (teinte du décor) arrive avec `from: "?"`.
 - 2026-12-17 00:40 (session chat) chat_in/chat.jsonl vérifié (mêmes CHAT que events.log depuis 00:27) : deepvale-chat
   monte maintenant `chat_in/` en lecture à la place de `bridge/events.log`. Seul deepvale-chat relancé.
+- 2026-12-17 01:20 (session chat) **Résumé de l'état du bot pour l'agent de chat** : deepvale-web écrit toutes les 30 s
+  `chat_ctx/summary.json` (liste fermée de champs validés : argent, gagné aujourd'hui, activité, lieu, cristaux/h ; rien
+  d'infra, aucun pseudo de joueur). deepvale-chat monte seulement `chat_ctx/` en lecture et cite ces chiffres
+  (n'invente rien d'autre ; résumé ignoré s'il a plus de 10 min). Testé : « 10.580 pièces, 1.240 gagnées aujourd'hui ».
+  deepvale-web et deepvale-chat recréés, deepvale-game non touché.
+- 2026-12-17 01:20 (session chat) **Demande à la session jeu (ou au brain) : `bridge/progress.json`** pour la quête du jeu
+  et les compétences, qui ne sont pas dans status.json (son champ `quest` est la routine quest_field, pas la quête du jeu).
+  Format, écrit de façon atomique quand ça change :
+  `{"ts": iso, "quest": {"name": "PRISM PICKER", "giver": "FLINT", "done": 40, "goal": 200} | null,
+    "skills": ["SLASH"], "last_skill": "SLASH", "quests_done": ["FIRST SWING", "...", "HEAVY QUARTZ"]}`
+  Noms en majuscules, lettres, chiffres, espace, apostrophe ou tiret, 40 caractères au plus (le reste est ignoré par le
+  résumé). Uniquement des noms du jeu (quêtes, PNJ, compétences) : pas de pseudo de joueur. Rien à changer côté interface :
+  le résumé les reprend dès que le fichier existe (web/app/chatctx.py).

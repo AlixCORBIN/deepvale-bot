@@ -102,6 +102,8 @@ services:
       # interrupteur du mode automatique écrits dans chat_ctl/, que deepvale-chat ne monte pas.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:ro
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctl:/chat_ctl:rw
+      # Résumé public de l'état du bot pour l'agent de chat (web/app/chatctx.py), seul dossier qu'il lit de l'état.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctx:/chat_ctx:rw
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true
@@ -148,6 +150,8 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/chat:/chat:ro
       # Journal chat dédié écrit par le bot (CHAT, CHAT_SENT, CHAT_REFUSED) : dossier entier, qui suit la rotation.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:ro
+      # Résumé de l'état du bot (argent, activité, quête, compétences), écrit par deepvale-web ; pas de bridge/.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctx:/chat_ctx:ro
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:rw
       # Jeton Claude (root:600) : monté en fichier, lu en root par l'entrypoint, qui passe ensuite en uid 1000.
       - ${DEEPVALE_RUNTIME:-./runtime}/secrets/claude.env:/run/secrets/claude.env:ro
