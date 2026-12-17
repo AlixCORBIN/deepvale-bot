@@ -23,7 +23,7 @@ EXPR = r"""(() => { const M = window.__mine; if (!M || !M.state || !M.QUEST_CHAI
                goals: Q.goals.map(g => ({ t: g.t, n: g.n, field: g.field ? FN(g.field) : null, ore: g.ore || null,
                                           mat: g.mat || null })) } : null,
       done: C.quests.slice(0, s.i).map(x => [x.title, x.reward || 0]),
-      next: C.quests[s.i + 1] ? C.quests[s.i + 1].title : null }; });
+      next: C.quests[s.i + 1] ? [C.quests[s.i + 1].title, C.quests[s.i + 1].reward || 0] : null }; });
   const D = window.DVM;
   return JSON.stringify({ chains, skills: M.state.skillsOn || [], coins: M.state.coins, mats: M.state.mats,
     bagCap: M.bagCap ? M.bagCap() : null,
@@ -81,8 +81,9 @@ def build(raw, done_log=None, prev_skills=None, last_skill=None):
             e = {"name": name(q.get("title")), "giver": npc, "goals": goals, "reward": num(q.get("reward")),
                  "state": "terminée à rendre" if c.get("st") == 2 else "en cours"}
             (ready if c.get("st") == 2 else active).append(e)
-            if c.get("next"):
-                next_known.append({"name": name(c["next"]), "giver": npc})
+            nx = c.get("next")
+            if isinstance(nx, list) and nx:
+                next_known.append({"name": name(nx[0]), "giver": npc, "reward": num(nx[1]) if len(nx) > 1 else None})
         elif q and c.get("st") == 0:
             unvisited.append({"giver": npc, "quest": name(q.get("title")), "reward": num(q.get("reward"))})
     for d in done:                                       # heure et récompense reçue, si la remise a été vue

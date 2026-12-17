@@ -172,7 +172,7 @@ pseudo de joueur. Champ absent ou inconnu : `null`. Fichier plus vieux que 2 min
  "quests_done": ["FIRST SWING", ...],       v1 : noms des quêtes terminées, dans l'ordre des chaînes
  "quests_done_detail": [{"name", "giver", "reward", "ts"?}],   30 dernières ; ts (heure locale) et reward reçue
                                                         quand la remise a été vue par le bot (depuis le 17/12 09:45)
- "next_quests": [{"name", "giver"}],        quête suivante connue de chaque chaîne en cours
+ "next_quests": [{"name", "giver", "reward"}],   quête suivante connue de chaque chaîne en cours
  "npcs_waiting": [{"giver", "quest", "reward"}],   PNJ avec une quête proposée pas encore acceptée (ampoule)
  "doing": {"mode": "DVM" | "boucle vision ou pause", "field": champ farmé par DVM | null, "phase": "FARM" | "VENTE" |
            "VOYAGE" | ... | null,
@@ -420,3 +420,4 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   revalidé (noms du jeu en liste fermée, nom invalide écarté). Le résumé de l'agent de chat (`chat_ctx/summary.json`)
   prend la même source : quête en cours, compétences, dernière quête rendue. Souhait non bloquant : `reward` des
   `next_quests` quand le jeu le connaît.
+- 2026-12-17 15:35 (session jeu) Fait : `next_quests[].reward` (pièces, `null` si inconnu).

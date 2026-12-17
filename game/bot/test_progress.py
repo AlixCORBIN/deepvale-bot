@@ -6,7 +6,7 @@ RAW = {"chains": [
      "q": {"title": "THE BIG ORDER", "reward": 6000, "goals": [
          {"t": "mine", "n": 1100, "field": "Quartz Ring"}, {"t": "mine", "n": 1100, "field": "Amethyst Isle"},
          {"t": "mine", "n": 900, "field": "Emerald Terrace"}]},
-     "done": [["FIRST SWING", 100], ["WHITE OUT", 4000]], "next": "NEXT ONE"},
+     "done": [["FIRST SWING", 100], ["WHITE OUT", 4000]], "next": ["NEXT ONE", 2500]},
     {"id": "bram", "npc": "BRAM", "st": 2, "i": 3, "p": [630, 630],
      "q": {"title": "TWIN RUN", "reward": 1600, "goals": [{"t": "mine", "n": 630, "field": "Quartz Ring"},
                                                          {"t": "mine", "n": 630, "field": "Amethyst Isle"}]},
@@ -29,7 +29,7 @@ def test_format_v2():
     assert d["quest"] == {"name": "TWIN RUN", "giver": "BRAM", "done": 1260, "goal": 1260}
     assert d["quests_done"] == ["FIRST SWING", "WHITE OUT"]
     assert d["quests_done_detail"][1]["ts"] == "2026-12-17T10:14:35"
-    assert d["next_quests"] == [{"name": "NEXT ONE", "giver": "FLINT"}]
+    assert d["next_quests"] == [{"name": "NEXT ONE", "giver": "FLINT", "reward": 2500}]
     assert d["npcs_waiting"][0]["giver"] == "GOLEM"
     assert d["doing"]["bags_left"] == 3 and d["doing"]["left"] == 760
     assert d["doing"]["minutes_left"] == round((760 / 10 + 3 * 30) / 60, 1)
