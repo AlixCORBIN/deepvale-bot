@@ -20,6 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
+JS_VERSION = "ac-3"   # doit égaler D.version dans guard/dvm/dvm.js
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
@@ -150,7 +151,16 @@ class Supervisor:
     def start(self, field):
         if self.cdp.eval("typeof window.__mine") != "object":
             raise RuntimeError("window.__mine absent")
-        if self.cdp.eval("typeof window.DVM === 'object' && typeof window.DVM.status") != "function":
+        if self.cdp.eval("window.DVM && window.DVM.version || ''") != JS_VERSION:
+            # Ancienne version (ou absente) : arrêter sa boucle avant de réinjecter, sinon deux boucles tourneraient.
+            self.cdp.eval("(window.DVM && window.DVM.on && window.DVM.stop && window.DVM.stop(), 'ok')")
+            for _ in range(90):              # la boucle finit son étape puis passe en phase « idle »
+                if self.cdp.eval("!window.DVM || window.DVM.phase === 'idle' || window.DVM.phase === undefined") is True:
+                    break
+                time.sleep(1)
+            else:
+                raise RuntimeError("l'ancienne boucle DVM ne s'arrête pas")
+            time.sleep(2)
             self.inject()
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
