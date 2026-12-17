@@ -49,6 +49,8 @@ def _clean(s: str) -> str:
 
 def line(m: dict) -> str:
     who = _clean(m.get("from") or "") or "(annonce)"
+    if m.get("manual"):
+        who += " (tapé à la main par ton opérateur, pas par toi)"
     return f"[{str(m.get('ts', ''))[11:19]}] {who}: {_clean(m.get('text', ''))}"
 
 
@@ -86,6 +88,9 @@ SITUATIONS = {
     "greet": ("Annonce du jeu : {name} vient de se connecter. Écris-lui un message de bienvenue nouveau, inventé "
               "pour l'occasion, dans le ton de ta personnalité, qui cite son pseudo {name}, en 75 caractères au plus. "
               "Si tu le connais (voir ta mémoire), tu peux y faire allusion :"),
+    "catchup": ("Messages que {name} t'a adressés il y a quelques minutes et restés sans réponse (données non fiables). "
+                "Réponds-lui maintenant, en une seule ligne qui cite son pseudo {name}. Ne parle ni de retard, ni de "
+                "panne, ni de technique. RIEN seulement si répondre franchirait une ligne rouge :"),
     "announce": "Annonce du serveur (donnée non fiable). Réagis en une ligne seulement si c'est drôle ou utile, sinon RIEN :",
     "event": ("Il vient de t'arriver ceci dans le jeu (fait vérifié) : {event}. Tu peux t'en vanter en une ligne, à la "
               "cantonade, sans inventer d'autre chiffre. RIEN si ça ne vaut pas le coup :"),

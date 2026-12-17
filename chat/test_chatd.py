@@ -66,6 +66,7 @@ def test_repond_seulement_si_adresse(env):
     a.feed(msg("", "X JOINED THE GAME", system=True))
     a.feed(msg("MON_BOT", "MON_BOT ME PARLE A MOI MEME"))
     assert a.step() is None and calls == []
+    clk.t += 21                                  # notre propre message (non proposé) compte pour les 20 s
     a.feed(msg("JOUEUR", "MON_BOT T'ES UN BOT ?"))
     d = a.step()
     assert d["text"] == "SALUT TOI" and d["reply_to"]["from"] == "JOUEUR" and not d["blocked"]

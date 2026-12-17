@@ -74,7 +74,10 @@ ALONE_S = 10 * 60            # seul à parler depuis 10 min : il se tait
 UNANSWERED_MAX = 2           # vanné 2 fois sans réponse : on le laisse tranquille
 EVENT_MAX_AGE_S = 10 * 60    # un événement de jeu plus vieux n'est plus fêté
 ANSWERED_S = 10 * 60         # un message identique du même joueur dans ce délai n'a pas de nouvelle réponse
-PRIORITY = {"reply": 4, "event": 3, "greet": 2, "announce": 1, "ambient": 1}
+CATCHUP_MAX_AGE_S = 30 * 60  # rattrapage : messages adressés sans réponse de moins de 30 min
+CATCHUP_MAX = 3              # au plus 3 messages de rattrapage (un par joueur)
+CATCHUP_GAP_S = 30           # espacés d'au moins 30 s
+PRIORITY = {"reply": 4, "catchup": 3, "event": 3, "greet": 2, "announce": 1, "ambient": 1}
 BOT_MAX_EXCHANGES = 5        # échanges d'affilée avec un autre bot, puis silence
 BOT_SILENCE_S = 15 * 60
 BOT_CHAIN_GAP_S = 5 * 60     # au-delà, la conversation avec l'autre bot repart de zéro
@@ -144,6 +147,13 @@ def mentions(text, name):
     if not name:
         return False
     return re.search(r"(?<![A-Z0-9_])" + name_pattern(name) + r"(?![A-Z0-9_])", text.upper()) is not None
+
+
+def same_text(a, b):
+    """Textes normalisés identiques, ou l'un est le début de l'autre (l'écho du jeu coupe à 80 caractères)."""
+    if a == b:
+        return True
+    return min(len(a), len(b)) >= 20 and (a.startswith(b) or b.startswith(a))
 
 
 def exact_name(a, b):
@@ -355,6 +365,10 @@ class Agent:
         self.greet_texts = deque(maxlen=200)  # bienvenues déjà proposées : jamais deux fois le même texte
         self.seen_events = deque(maxlen=100)
         self.answered = {}                # message (émetteur, texte) -> heure : une seule réponse par message
+        self.manual_times = deque()       # envois manuels (formulaire) : comptent pour 20 s et le quota, rien d'autre
+        self.catchup = deque()            # rattrapage : [{"player", "texts", "ts"}]
+        self.catchup_done = {}            # message rattrapé -> heure (jamais deux fois)
+        self.last_catchup = 0.0
         self.events_ready = False
         self.started = clock()
         self.last_skip = None
@@ -398,6 +412,9 @@ class Agent:
             self.events_ready = bool(self.seen_events)
             self.answered = {k: v for k, v in (st.get("answered") or {}).items()
                              if isinstance(v, (int, float)) and now - v < ANSWERED_S}
+            self.manual_times = deque(t for t in st.get("manual_times", []) if now - t < 3600)
+            self.catchup_done = {k: v for k, v in (st.get("catchup_done") or {}).items()
+                                 if isinstance(v, (int, float)) and now - v < 2 * CATCHUP_MAX_AGE_S}
         except (OSError, ValueError, TypeError):
             pass
 
@@ -426,7 +443,9 @@ class Agent:
               "unanswered": self.unanswered, "greeted": self.greeted,
               "greet_draws": list(self.greet_draws), "greet_texts": list(self.greet_texts),
               "greet_p": GREET_P, "seen_events": list(self.seen_events),
-              "answered": self.answered}
+              "answered": self.answered, "manual_times": list(self.manual_times),
+              "catchup_done": self.catchup_done, "catchup_pending": [c["player"] for c in self.catchup],
+              "manual_1h": len(self.manual_times)}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
     # --- décision : qui parle, faut-il un message ?
@@ -522,6 +541,84 @@ class Agent:
         elif self.rand() < ANNOUNCE_P:
             self._candidate("announce", m, now)
 
+    def _recent_replies(self):
+        """Réponses proposées (non bloquées) des 40 dernières minutes : {joueur: [heures]}."""
+        out = {}
+        d = os.path.join(OUT, "drafts")
+        limit = self.clock() - CATCHUP_MAX_AGE_S - 600
+        try:
+            names = os.listdir(d)
+        except OSError:
+            return out
+        for n in names:
+            try:
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    x = json.load(f)
+            except (OSError, ValueError):
+                continue
+            t = _ts(x.get("ts"))
+            rt = x.get("reply_to") if isinstance(x.get("reply_to"), dict) else {}
+            if t >= limit and x.get("text") and not x.get("blocked") and rt.get("from"):
+                out.setdefault(memory.player_key(rt["from"]), []).append(t)
+        return out
+
+    def mark_manual(self, msgs):
+        """Historique relu au démarrage : nos messages qui ne correspondent à aucune proposition de l'agent ont été
+        tapés à la main par l'opérateur. Ils sont marqués comme tels (le modèle ne les prend pas pour les siens)."""
+        texts = []
+        d = os.path.join(OUT, "drafts")
+        try:
+            for n in os.listdir(d):
+                with open(os.path.join(d, n), encoding="utf-8") as f:
+                    x = json.load(f)
+                if x.get("text") and _ts(x.get("ts")) >= self.clock() - 6 * 3600:
+                    texts.append(memory.norm(x["text"]))
+        except (OSError, ValueError):
+            pass
+        out = []
+        for m in msgs:
+            if (m.get("sent") or is_self(m.get("from"))) and not any(same_text(memory.norm(m["text"]), t) for t in texts):
+                m = dict(m, manual=True)
+            out.append(m)
+        return out
+
+    def plan_catchup(self, msgs):
+        """Rattrapage : messages adressés (pseudo cité, ou suite directe d'une de nos réponses) depuis moins de
+        30 min et restés sans réponse. Un message par joueur (ses messages regroupés), 3 au plus, jamais deux fois."""
+        now = self.clock()
+        replies = self._recent_replies()
+        groups = {}
+        for m in msgs:
+            j = re.match(r"^(.{1,40}?) (JOINED|LEFT) THE GAME$", str(m.get("text", "")).strip(), re.I) \
+                if m.get("system") else None
+            if j and j.group(2).upper() == "LEFT":
+                groups.pop(memory.player_key(j.group(1)), None)   # parti depuis : trop tard pour lui répondre
+                continue
+            if m.get("system") or m.get("sent") or not m.get("from") or is_self(m["from"]) or self.is_bot(m["from"]):
+                continue
+            t = _ts(m.get("ts"))
+            key = self.msg_key(m)
+            if not t or now - t > CATCHUP_MAX_AGE_S or key in self.catchup_done:
+                continue
+            mine = replies.get(memory.player_key(m["from"]), [])
+            if not (mentions(m["text"], PSEUDO) or any(0 <= t - x <= FOLLOW_UP_S for x in mine)):
+                continue
+            if any(x >= t - 1 for x in mine):
+                continue                                   # il a eu une réponse après ce message
+            g = groups.setdefault(memory.player_key(m["from"]), {"player": m["from"], "texts": [], "keys": []})
+            g["texts"].append(m["text"][:150])
+            g["ts"], g["t"] = m["ts"], t
+            g["keys"].append(key)
+        chosen = sorted(groups.values(), key=lambda g: g["t"])[-CATCHUP_MAX:]
+        for g in chosen:
+            for k in g["keys"]:
+                self.catchup_done[k] = now
+            self.catchup.append({"player": g["player"], "texts": g["texts"][-4:], "ts": g["ts"]})
+        if chosen:
+            log("rattrapage prévu : " + ", ".join(f"{g['player']} ({len(g['texts'])} message(s))" for g in chosen))
+        self.save()
+        return [g["player"] for g in chosen]
+
     def poll_events(self, stats=None):
         """Nouveaux événements de jeu du résumé (quête rendue, déblocage...) : occasion de se vanter."""
         stats = load_stats() if stats is None else stats
@@ -570,22 +667,23 @@ class Agent:
         n = memory.norm(m["text"])
         while self.own_seen and now - self.own_seen[0][0] > 60:
             self.own_seen.popleft()
-        if any(x == n for _, x in self.own_seen):
-            return                                        # écho d'un message déjà compté
+        if any(same_text(x, n) for _, x in self.own_seen):
+            return                                        # écho d'un message déjà compté (parfois coupé à 80)
         self.own_seen.append((now, n))
-        if not any(now - t < 30 for t in self.own_times):   # déjà compté à la proposition
-            self.own_times.append(now)
-            self.awaiting_player = True
         while self.outbox and now - self.outbox[0][0] > OUTBOX_S:
             self.outbox.popleft()
-        for item in list(self.outbox):
-            dn = memory.norm(item[1])
-            if dn == n or (len(n) >= 20 and (dn.startswith(n) or n.startswith(dn))):
-                self.outbox.remove(item)
-                if item[2]:
-                    self.players.said(item[2], item[1], sent=True, ts=m["ts"])
-                    self.players.save()
-                break
+        item = next((i for i in self.outbox if same_text(memory.norm(i[1]), n)), None)
+        if item:                                          # une proposition de l'agent (déjà comptée à la proposition)
+            self.outbox.remove(item)
+            if item[2]:
+                self.players.said(item[2], item[1], sent=True, ts=m["ts"])
+                self.players.save()
+        else:
+            # Envoi manuel (formulaire de l'interface) : il compte seulement pour l'intervalle de 20 s et le quota
+            # horaire. Il ne rend pas « notre tour de parole » (les joueurs qui répondent ensuite ont leur réponse)
+            # et ne fait pas « parler seul ».
+            self.manual_times.append(now)
+            m = dict(m, manual=True)
         self._remember(dict(m, **{"from": PSEUDO or m["from"]}), now)
 
     def memory_context(self, name):
@@ -663,12 +761,14 @@ class Agent:
         """-> None si un message est permis maintenant, sinon la raison."""
         now = self.clock()
         for dq, limit in ((self.proposals, 3600), (self.calls, 3600), (self.ambient_calls, 3600),
+                          (self.manual_times, 3600),
                           (self.player_times, ALONE_S), (self.own_times, ALONE_S)):
             while dq and now - dq[0] > limit:
                 dq.popleft()
-        if len(self.proposals) >= MAX_PER_HOUR:
+        if len(self.proposals) + len(self.manual_times) >= MAX_PER_HOUR:
             return "hour_limit"
-        if self.proposals and now - self.proposals[-1] < MIN_INTERVAL_S:
+        last = max(self.proposals[-1] if self.proposals else 0, self.manual_times[-1] if self.manual_times else 0)
+        if now - last < MIN_INTERVAL_S:
             return "interval"
         if len(self.calls) >= MAX_CALLS_PER_HOUR:
             return "calls_limit"
@@ -677,11 +777,11 @@ class Agent:
                 return "ambient_limit"
             if self.ambient_calls and now - self.ambient_calls[-1] < AMBIENT_GAP_S:
                 return "ambient_gap"
-        if kind != "greet" and self.own_times and not self.player_times:
+        if kind not in ("greet", "catchup") and self.own_times and not self.player_times:
             return "alone"                       # il est le seul à parler depuis 10 min : il se tait
-        if kind not in ("event", "greet") and self.awaiting_player:
+        if kind not in ("event", "greet", "catchup") and self.awaiting_player:
             return "no_player_since"             # jamais deux messages d'affilée sans qu'un joueur parle
-        if target and kind != "reply" and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
+        if target and kind not in ("reply", "catchup") and self.unanswered.get(memory.player_key(target), 0) >= UNANSWERED_MAX:
             return "unanswered"                  # déjà vanné 2 fois sans réponse : on le laisse tranquille
         return None
 
@@ -690,6 +790,13 @@ class Agent:
 
     def step(self):
         """Traite l'occasion de parler en attente si les règles le permettent. Renvoie le brouillon écrit, ou None."""
+        if not self.pending and self.catchup and not self.disabled and \
+                self.clock() - self.last_catchup >= CATCHUP_GAP_S:
+            c = self.catchup.popleft()
+            self.last_catchup = self.clock()
+            m = {"ts": c["ts"], "from": c["player"], "text": " / ".join(c["texts"])[:300], "system": False}
+            self.pending = {"kind": "catchup", "m": m, "seen": self.clock(), "target": c["player"],
+                            "bot": self.is_bot(c["player"]), "label": None, "draw": None}
         if not self.pending or self.disabled:
             return None
         p = self.pending
@@ -758,7 +865,7 @@ class Agent:
                 if repeat_of:
                     blocked = "repeat"
                 info = dict(info, first_try=first)
-        if kind == "greet" and text and not blocked and not mentions(text, target):
+        if kind in ("greet", "catchup") and text and not blocked and not mentions(text, target):
             text2 = f"{target} {text}"                       # la bienvenue cite toujours le pseudo
             text, blocked = (text2, check_text(text2)) if len(text2) <= MAX_LEN else (text, "no_pseudo")
         self.last_call = {"ts": now_iso(now), "to": target or kind, "kind": kind, "result": "rien" if text is None
@@ -870,8 +977,10 @@ def main():
         log("CHAT_PSEUDO absent : l'agent lit le chat mais ne répond à personne")
     agent = Agent()
     tail = Tail(INPUTS)
-    for m in tail.start_at_end():
+    recent = agent.mark_manual(tail.start_at_end(keep=500))
+    for m in recent[-HISTORY:]:
         agent.history.append(m)         # contexte seulement : ni réponse, ni mémoire
+    agent.plan_catchup(recent)          # messages adressés restés sans réponse (moins de 30 min)
     log(f"démarré : modèle {MODEL}, entrée {tail.path}, autres bots {OTHER_BOTS} (faux pote : {CLAUDE_BOTS}), "
         f"mémoire : {len(agent.players.data)} joueur(s), {len(agent.notes.notes)} note(s)")
     agent.poll_events()                 # événements déjà là : vus, pas fêtés

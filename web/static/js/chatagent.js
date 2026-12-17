@@ -5,7 +5,7 @@ import { h, btn, clear, hhmmss, ago } from "./dom.js";
 let c = null;
 let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null, draws = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
-const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit" };
+const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage" };
 const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
 const SEND_MAX_AGE_S = 300;
 

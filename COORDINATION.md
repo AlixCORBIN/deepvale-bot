@@ -340,3 +340,11 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   « pas deux messages d'affilée » et le silence après 10 min seul ne s'appliquent plus aux bienvenues. Interface :
   type « Salut », tirage sur la carte et liste des derniers tirages avec leur résultat. deepvale-chat et deepvale-web
   recréés.
+- 2026-12-17 10:32 (session chat) **Envoi manuel et silence de l'agent.** Le silence après l'envoi manuel de 10:20
+  ne venait d'aucune règle : à 10:21:17 l'agent a bien appelé le modèle, qui a répondu RIEN. Le message tapé à la
+  main figurait dans l'historique comme s'il venait du bot lui-même. Avec le même historique sans ce message, le
+  modèle répond. Correctif : un envoi manuel est étiqueté « tapé à la main par ton opérateur » dans l'historique, et
+  ne compte plus que pour l'intervalle de 20 s et le quota horaire (ni « notre dernier message », ni « seul à
+  parler »). Les messages tapés à la main relus au redémarrage sont aussi reconnus. Rattrapage au démarrage : les
+  messages adressés (pseudo cité ou suite directe d'une réponse) restés sans réponse depuis moins de 30 min, un par
+  joueur, 3 au plus, espacés de 30 s, jamais deux fois. deepvale-chat et deepvale-web recréés.
