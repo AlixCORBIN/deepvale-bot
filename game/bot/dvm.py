@@ -236,8 +236,9 @@ class Supervisor:
         if op == "dvm_set" and args[0] != "field":
             self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)
             self._save()
+        if op in ("dvm_craft", "dvm_fortool", "dvm_optimize") or (op == "dvm_set" and args[0] == "field"):
+            self.manual_field_until = time.time() + 1800    # DVM choisit lui-même le champ des matériaux
         if op == "dvm_set" and args[0] == "field":
-            self.manual_field_until = time.time() + 1800
             self.field = parse_value("field", args[1:])
             self._save()
         r = self.cdp.eval(expr)
