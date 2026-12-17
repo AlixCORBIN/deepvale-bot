@@ -633,8 +633,14 @@ class Bot:
             inp.press("e")
             time.sleep(1.6)
             cv2.imwrite(f"{d}/{stamp}_{npc}_{i}.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
-        time.sleep(1.5)            # pas d'Échap : sans dialogue ouvert, il ouvre le menu pause du jeu
-        after = self.read_money(self.grab())
+        # Pas d'Échap : sans dialogue ouvert, il ouvre le menu pause du jeu. La récompense arrive ~1-2 s après le
+        # dernier E (mesuré 2026-12-17 : +1.300 lu 1 s trop tôt) : relire l'argent jusqu'à 5 s.
+        after = None
+        for _ in range(10):
+            time.sleep(0.5)
+            after = self.read_money(self.grab())
+            if after is not None and before is not None and after != before:
+                break
         delta = (after - before) if (before is not None and after is not None) else None
         event("NPC_TALK", npc=npc, ok=True, money_before=before, money_after=after, delta=delta, snaps=f"npc/{stamp}_{npc}_*.jpg")
         self.set_state("IDLE")
