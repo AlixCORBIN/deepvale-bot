@@ -140,3 +140,16 @@ def test_replan_respecte_un_choix_manuel():
     sup.field, sup.manual_field_until = "Amethyst Isle", 2000.0
     sup.replan(1000.0)
     assert sup.field == "Amethyst Isle" and evs == []
+
+
+def test_trajet_bloque_nouvel_essai_depuis_la_maison(monkeypatch):
+    sup, evs, _ = make([])
+    sup.active, sup.field = True, "Emerald Terrace"
+    monkeypatch.setattr(dvm.time, "sleep", lambda s: None)
+    started = []
+    monkeypatch.setattr(sup, "start", lambda f: started.append(f))
+    sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")
+    assert started == ["Emerald Terrace"] and [k for k, _ in evs] == ["DVM_RETRY"]
+    assert any("tp(28.1, 9.1)" in c for c in sup.cdp.calls)
+    sup.fail("DVM s'est arrêté seul : bloqué en chemin : arrêt")       # deuxième fois en 10 min : échec
+    assert [k for k, _ in evs][-1] == "DVM_FAIL"

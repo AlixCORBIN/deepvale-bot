@@ -132,6 +132,7 @@ class Supervisor:
         self.quest_wait, self.quest_retry = None, {}
         self.settings = {}
         self.t_replan, self.manual_field_until = 0.0, 0.0
+        self.retry_t = 0.0
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
@@ -219,14 +220,33 @@ class Supervisor:
         if was:
             self.event("DVM_STOP", reason=reason)
 
+    def go_home(self):
+        """Téléportation de la carte vers la Homestead : les trajets de DVM partent bien de là (pas de chez un PNJ)."""
+        self.cdp.eval("(window.__mine.tp(28.1, 9.1), 'ok')")
+        time.sleep(3)
+
     def fail(self, why):
         tail = (self.status or {}).get("log", [])[-5:]
+        if ("chemin" in why) and time.time() - self.retry_t > 600 and self.field:
+            # Trajet bloqué (départ hors de la maison) : un nouvel essai depuis la Homestead, une fois par 10 min.
+            self.retry_t = time.time()
+            try:
+                self.cdp.eval("(window.DVM.stop(), 'ok')")
+                time.sleep(2)
+                self.go_home()
+                self.active = False
+                self.start(self.field)
+                self.event("DVM_RETRY", why=why[:160], field=self.field)
+                return
+            except Exception as e:
+                why = f"{why} ; nouvel essai raté : {e}"
         self.stop(reason="échec")
         self.event("DVM_FAIL", why=why, log=tail)
         self.log(f"DVM_FAIL : {why}")
 
     def command(self, op, args):
         if op == "dvm_start":
+            self.go_home()
             self.start(field_arg(args) if args else (self.field or "Amethyst Isle"))
             return "ok"
         if op == "dvm_stop" and not args:
@@ -368,6 +388,7 @@ class Supervisor:
         self.quest_wait = None
         self.active = False
         try:
+            self.go_home()
             self.start(field or "Quartz Ring")
         except Exception as e:
             self.fail(f"relance après remise : {e}")
