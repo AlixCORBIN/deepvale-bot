@@ -109,6 +109,9 @@ def crystal_targets(img, color="amethyst", radius=110, max_n=8):
         "amethyst": lambda: cv2.inRange(hsv, (125, 90, 90), (160, 255, 255)),
         "quartz": lambda: cv2.inRange(hsv, (0, 0, 180), (180, 40, 255)),        # blanc (2026-12-16)
         "emerald": lambda: cv2.inRange(hsv, (65, 100, 140), (95, 255, 255)),    # vert bleuté ; herbe H 50-65
+        # Émeraudes éparses du Quartz Ring (2026-12-17) : plus sombres (V 117-171). Seulement avec dense_only(quartz),
+        # sinon l'herbe et les arbres passent.
+        "emerald_dim": lambda: cv2.inRange(hsv, (66, 170, 90), (85, 255, 255)),
     }
     if color == "any":
         mask = masks["amethyst"]() | masks["quartz"]() | masks["emerald"]()
@@ -213,7 +216,8 @@ def money(img, save_unknown=True):
 def color_mask(img, color):
     hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
     ranges = {"amethyst": ((125, 90, 90), (160, 255, 255)), "quartz": ((0, 0, 180), (180, 40, 255)),
-              "emerald": ((65, 100, 140), (95, 255, 255))}
+              "emerald": ((65, 100, 140), (95, 255, 255)),
+              "emerald_dim": ((66, 170, 90), (85, 255, 255))}
     if color == "any":           # champ du Prism Monolith : les trois couleurs mêlées
         m = sum(cv2.inRange(hsv, lo, hi) for lo, hi in ranges.values()).clip(0, 255).astype("uint8")
     else:

@@ -463,6 +463,8 @@ class Bot:
             # Couleur ciblée, mais seulement dans la zone dense du champ de la quête : avec dense = couleur, le bot
             # quittait le Prism pour l'île d'améthyste voisine (mesuré 2026-12-17 : 3 sacs -> +20 seulement).
             self.mine_color, self.dense_color = (color or "any"), quests.dense_color(field)
+            if color == "emerald" and field == "quartz":
+                self.mine_color = "emerald_dim"     # émeraudes du Ring : plus sombres (mesuré 2026-12-17)
             self.no_slash = bool(color)
             try:
                 r = self.mine()
