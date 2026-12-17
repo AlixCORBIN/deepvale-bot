@@ -447,7 +447,9 @@ class Bot:
         if step is None and not self.paused:
             self.set_state("MINE")
             color = q.get("color")
-            self.mine_color, self.dense_color = (color or "any"), (color or quests.dense_color(field))
+            # Couleur ciblée, mais seulement dans la zone dense du champ de la quête : avec dense = couleur, le bot
+            # quittait le Prism pour l'île d'améthyste voisine (mesuré 2026-12-17 : 3 sacs -> +20 seulement).
+            self.mine_color, self.dense_color = (color or "any"), quests.dense_color(field)
             self.no_slash = bool(color)
             try:
                 r = self.mine()
