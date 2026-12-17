@@ -984,15 +984,21 @@ class Bot:
             targets = vision.crystal_targets(img, self.mine_color)
             if self.dense_color:
                 targets = vision.dense_only(img, targets, self.dense_color)
-            if not targets and self.sparse:
-                # Émeraudes éparses : marcher vers la plus proche visible dans le champ plutôt qu'au hasard.
+            if self.sparse:
+                # Émeraudes du Quartz Ring (mesuré 2026-12-17) : on ne mine que ce qui touche le personnage. Clic à
+                # 38 px : +2 quartz ; collé (~20 px) et 3 s de clic : +3 émeraudes. Donc : s'approcher, puis tenir.
                 far = vision.dense_only(img, vision.crystal_targets(img, self.mine_color, radius=420), self.dense_color)
-                if far and moves < 3:
+                if far and moves < 6:
                     x, y = far[0]
-                    log(f"émeraude hors de portée : marche ({x - vision.CHAR[0]:+d},{y - vision.CHAR[1]:+d})")
-                    nav.goto(x - vision.CHAR[0], y - vision.CHAR[1], tol=20, max_steps=4, log=lambda m: None)
-                    moves += 1
-                    continue
+                    dx, dy = x - vision.CHAR[0], y - vision.CHAR[1]
+                    d = max(1.0, (dx * dx + dy * dy) ** 0.5)
+                    if d > 30:
+                        k = (d - 20) / d
+                        log(f"émeraude à {d:.0f} px : approche ({dx * k:+.0f},{dy * k:+.0f})")
+                        nav.goto(dx * k, dy * k, tol=12, max_steps=4, log=lambda m: None)
+                        moves += 1
+                        continue
+                    targets = [(x, y)]
             if not targets:
                 no_target += 1
                 if no_target > 3:
@@ -1008,7 +1014,7 @@ class Bot:
             time.sleep(0.08)
             inp._xdo("mousedown", 1)
             try:
-                time.sleep(CFG["mine_hold_s"])
+                time.sleep(3.0 if self.sparse else CFG["mine_hold_s"])
             finally:
                 inp._xdo("mouseup", 1)
             self.write_status()
