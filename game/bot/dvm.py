@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-9"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-10"   # doit égaler D.version dans guard/dvm/dvm.js
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,7 +31,11 @@ IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9]{1,23}$")
 SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.0), "autoBuy": ("bool",),
             "payback": ("int", 600, 86400), "keep": ("int", 2000, 10_000_000), "usePouch": ("bool",),
             "base": ("bool",), "eggs": ("bool",), "enchAbove": ("int", 0, 10_000_000), "enchMax": ("int", 0, 100),
-            "fuse": ("bool",), "autoCharms": ("bool",)}
+            "fuse": ("bool",), "autoCharms": ("bool",),
+            # v2 (2026-12-17) :
+            "chaseMeteor": ("bool",), "aimLoss": ("float", 0.0, 0.2), "flameW": ("float", 0.0, 20.0),
+            "potionHorizon": ("int", 60, 7200), "benchVisit": ("int", 0, 300), "chalStock": ("int", 0, 5),
+            "chalCharms": ("bool",), "boosts": ("idents",)}
 RESERVE, MAX_SHARE = 2000, 0.30
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
@@ -52,6 +56,10 @@ def parse_value(opt, raw):
     kind = spec[0]
     if kind == "field":
         return field_arg(raw)
+    if kind == "idents":          # liste d'identifiants (filtrée sur M.CONSUMABLES dans la page)
+        if not 0 <= len(raw) <= 20 or not all(IDENT.match(x) for x in raw):
+            raise ValueError("liste invalide")
+        return list(raw)
     if len(raw) != 1:
         raise ValueError("une seule valeur")
     v = raw[0]
@@ -78,9 +86,20 @@ def build(op, args):
         return "window.DVM ? window.DVM.status() : 'NODVM'"
     if op == "dvm_upgrade" and not args:
         return "window.DVM && window.DVM.upgrade(), 'ok'"
+    if op == "dvm_set" and args and args[0] == "boosts":
+        val = parse_value("boosts", args[1:])
+        return f"(window.DVM.boosts = {J(val)}.filter(k => window.__mine.CONSUMABLES[k]), JSON.stringify(window.DVM.boosts))"
     if op == "dvm_set" and len(args) >= 2:
         opt, val = args[0], parse_value(args[0], args[1:])
         return f"(window.DVM[{J(opt)}] = {J(val)}, 'ok')"
+    if op == "dvm_money_preview" and not args:
+        return "JSON.stringify(window.DVM.moneySetup(false))"
+    if op == "dvm_fields" and not args:
+        return "JSON.stringify(window.DVM.fields())"
+    if op == "dvm_potionplan" and not args:
+        return "JSON.stringify(window.DVM.potionPlan())"
+    if op == "dvm_budget" and not args:
+        return "JSON.stringify(window.DVM.budget())"
     if op == "dvm_craft" and len(args) == 2 and IDENT.match(args[0]) and args[1].isdigit() and 1 <= int(args[1]) <= 100:
         return f"(window.DVM.craft = {{[{J(args[0])}]: {int(args[1])}}}, window.DVM.total = false, window.DVM.craftDone = {{}}, JSON.stringify(window.DVM.plan()))"
     if op == "dvm_fortool" and 1 <= len(args) <= 5 and all(IDENT.match(a) for a in args):
@@ -137,7 +156,11 @@ class Supervisor:
         self.retry_t = 0.0
         self.reinjects = []
         self.on_turn_in = None
-        self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué)
+        self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué), gardé dans dvm_active.json
+        self.money = False              # mode argent voulu (dvm_money on), gardé dans dvm_active.json
+        self.money_hold = None          # quête qui suspend le mode argent (rapporte plus) : {"quest", "field"}
+        self.drops_seen = 0
+        self.blocked = None             # raison du blocage (cristaux retirés par le serveur) : le bot se met en pause
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
             d = json.load(open(self.flag))
@@ -145,6 +168,7 @@ class Supervisor:
             self.settings = {k: v for k, v in (d.get("settings") or {}).items() if isinstance(v, list)}
             self.bad_fields = {k: float(v) for k, v in (d.get("bad_fields") or {}).items()
                                if k in FIELDS and isinstance(v, (int, float))}
+            self.money = bool(d.get("money"))
         except (OSError, ValueError):
             pass
 
@@ -153,6 +177,7 @@ class Supervisor:
         with open(tmp, "w") as f:
             json.dump({"active": self.active, "field": self.field, "settings": self.settings,
                        "bad_fields": {k: v for k, v in self.bad_fields.items() if v > time.time()},
+                       "money": self.money,
                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
         os.replace(tmp, self.flag)
 
@@ -177,7 +202,12 @@ class Supervisor:
             time.sleep(2)
             self.inject()
 
+    def block_path(self):
+        return os.path.join(self.bridge, "control", "dvm_blocked")
+
     def start(self, field):
+        if os.path.exists(self.block_path()):
+            raise RuntimeError("DVM bloqué : cristaux retirés par le serveur ; accord d'Alix requis (bridge/control/dvm_blocked)")
         if self.cdp.eval("typeof window.__mine") != "object":
             raise RuntimeError("window.__mine absent")
         self.ensure()
@@ -190,6 +220,9 @@ class Supervisor:
             except ValueError:
                 self.settings.pop(k, None)
         self.load_learned(field)
+        if self.money and not self.money_hold:
+            self.cdp.eval("(window.DVM.money(true), 'ok')")     # le mode argent choisit son champ et son équipement
+        self.drops_seen = 0
         self.active, self.field = True, field
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
@@ -263,6 +296,24 @@ class Supervisor:
                 self.start(field or FALLBACK_FIELD)
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
 
+    def server_rejected(self, drop, phase):
+        """watchBag : cristaux retirés du sac par le serveur sans vente (journal de triche du compte côté serveur).
+        Arrêt immédiat, DVM_FAIL reason=server_rejected (réveille le brain), pause du bot (self.blocked), et aucune
+        relance automatique tant que bridge/control/dvm_blocked existe (Alix le supprime après vérification)."""
+        try:
+            self.cdp.eval("window.DVM && window.DVM.stop(), 'ok'")
+        except Exception:
+            pass
+        self.active = False
+        self._save()
+        os.makedirs(os.path.dirname(self.block_path()), exist_ok=True)
+        with open(self.block_path(), "w", encoding="utf-8") as f:
+            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "drop": drop}, f, ensure_ascii=False)
+        self.blocked = "server_rejected"
+        self.event("DVM_FAIL", reason="server_rejected", phase=phase, drop=drop,
+                   why="cristaux retirés du sac par le serveur sans vente : DVM arrêté, pas de relance sans accord d'Alix")
+        self.log(f"DVM_FAIL server_rejected : {drop} (phase {phase})")
+
     def stop(self, reason="dvm_stop"):
         self.save_learned()
         try:
@@ -323,6 +374,23 @@ class Supervisor:
         if op == "dvm_stop" and not args:
             self.stop()
             return "ok"
+        if op == "dvm_money" and len(args) == 1 and args[0] in ("on", "off"):
+            self.money, self.money_hold = args[0] == "on", None
+            self._save()
+            r = self.cdp.eval(f"JSON.stringify(window.DVM.money({json.dumps(self.money)}))")
+            if self.money:
+                self.manual_field_until = 0
+            self.event("DVM_MONEY", on=self.money, result=str(r)[:300])
+            return r
+        if op == "dvm_challenge" and len(args) == 1:
+            if args[0] == "off":
+                return self.cdp.eval("(window.DVM.challenge(0), 'ok')")
+            if not (args[0].isdigit() and 1 <= int(args[0]) <= 20):
+                raise ValueError("nombre de défis invalide")
+            if not os.path.exists(os.path.join(self.bridge, "control", "allow_challenge")):
+                self.event("DVM_CMD", op=op, result="refusé : défi de Pip non autorisé par Alix (bridge/control/allow_challenge)")
+                return "refusé"
+            return self.cdp.eval(f"(window.DVM.challenge({int(args[0])}), 'ok')")
         if op == "dvm_buy" and len(args) == 1:
             return self.buy(args[0])
         if op == "dvm_scout" and len(args) == 1:
@@ -381,6 +449,12 @@ class Supervisor:
         except (TypeError, ValueError):
             return None
         self.status = st
+        drops = st.get("drops") or []
+        if len(drops) < self.drops_seen:          # page réinjectée : D.drops repart de zéro
+            self.drops_seen = 0
+        if len(drops) > self.drops_seen:
+            self.drops_seen = len(drops)
+            self.server_rejected(drops[-1], st.get("phase"))
         tmp = os.path.join(self.bridge, "dvm.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)
@@ -437,6 +511,35 @@ class Supervisor:
         f = plan.get("field")
         if self.bad_fields.get(f, 0) > now:
             return
+        if self.money:
+            # Règle d'Alix : quête contre mode argent, en pièces/h (récompense étalée sur le temps pour la finir).
+            if f not in FIELDS:
+                self.money_hold = None
+                return
+            try:
+                goal = plan.get("goal") or {}
+                v = json.loads(self.cdp.eval(
+                    f"window.DVM.questValue({json.dumps(f)}, {int(plan.get('left') or 0)}, {int(plan.get('reward') or 0)}, "
+                    f"{json.dumps(goal.get('t') == 'mine')})") or "null")
+            except Exception:
+                return
+            if not v:
+                return
+            quest_h = v.get("quest") if v.get("quest") is not None else (plan.get("reward") or 0)
+            better = quest_h > v.get("money", 0)
+            if better and not self.money_hold:
+                self.money_hold = {"quest": plan.get("quest"), "field": f}
+                self.cdp.eval("JSON.stringify(window.DVM.money(false))")
+                self.cdp.eval(build("dvm_set", ["field"] + f.split()))
+                self.field = f
+                self._save()
+                self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
+                           why="quête > mode argent", quest_h=quest_h, money_h=v.get("money"))
+            elif not better and self.money_hold:
+                self.money_hold = None
+                self.cdp.eval("JSON.stringify(window.DVM.money(true))")
+                self.event("DVM_MONEY", on=True, why="mode argent > quête", quest_h=quest_h, money_h=v.get("money"))
+            return
         if f in FIELDS and f != self.field:
             self.cdp.eval(build("dvm_set", ["field"] + f.split()))
             self.field = f
@@ -444,6 +547,7 @@ class Supervisor:
             self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"), why="replan")
 
     def turn_in(self, ids):
+        self.money_hold = None          # quête rendue : le mode argent reprend (sauf si la suivante rapporte plus)
         field0 = self.field
         try:
             self.cdp.eval("(window.DVM.stop(), 'ok')")

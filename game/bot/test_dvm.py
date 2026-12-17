@@ -193,3 +193,68 @@ def test_buy_refus_relance_dvm_arrete():
     sup.start = lambda f: started.append(f)
     sup.command("dvm_buy", ["basket"])
     assert started == ["Quartz Ring"]
+
+
+# ---- v2 (ac-10) : cristaux retirés par le serveur, mode argent, défi, nouveaux réglages ----
+
+def test_cristaux_retires_par_le_serveur_arret_et_blocage():
+    sup, evs, d = make([status(drops=[{"quand": "19:00:00", "perdu": 300, "phase": "farm"}], phase="farm"), "ok"])
+    sup.active = True
+    sup.t_replan = time.time()
+    sup.poll()
+    fails = [kw for k, kw in evs if k == "DVM_FAIL"]
+    assert fails and fails[0]["reason"] == "server_rejected" and fails[0]["phase"] == "farm"
+    assert sup.blocked == "server_rejected" and not sup.active
+    assert os.path.exists(os.path.join(d, "control", "dvm_blocked"))
+    with pytest.raises(RuntimeError):
+        sup.start("Quartz Ring")              # aucune relance sans accord d'Alix
+
+
+def test_meme_perte_signalee_une_seule_fois():
+    drop = [{"quand": "19:00:00", "perdu": 300, "phase": "farm"}]
+    sup, evs, _ = make([status(drops=drop), "ok", status(drops=drop)])
+    sup.active, sup.t_replan = True, time.time()
+    sup.poll()
+    sup.t_status = 0
+    sup.poll()
+    assert [k for k, _ in evs].count("DVM_FAIL") == 1
+
+
+def test_dvm_money_garde_le_mode():
+    sup, evs, d = make(['{"champ": "Quartz Ring"}'])
+    sup.command("dvm_money", ["on"])
+    assert sup.money and json.load(open(os.path.join(d, "dvm_active.json")))["money"] is True
+    assert "DVM.money(true)" in sup.cdp.calls[-1]
+    with pytest.raises(ValueError):
+        sup.command("dvm_money", ["maybe"])
+
+
+def test_defi_refuse_sans_accord():
+    sup, evs, d = make([])
+    assert sup.command("dvm_challenge", ["3"]) == "refusé"
+    assert not any("challenge(3)" in c for c in sup.cdp.calls)
+    sup.command("dvm_challenge", ["off"])
+    assert "challenge(0)" in sup.cdp.calls[-1]
+
+
+def test_nouveaux_reglages_bornes():
+    assert dvm.build("dvm_set", ["aimLoss", "0.05"]) == '(window.DVM["aimLoss"] = 0.05, \'ok\')'
+    assert "CONSUMABLES" in dvm.build("dvm_set", ["boosts", "tonicSwift", "elixir"])
+    for bad in (["aimLoss", "0.9"], ["potionHorizon", "5"], ["boosts", "x'y"], ["chalStock", "9"]):
+        with pytest.raises(ValueError):
+            dvm.build("dvm_set", bad)
+    assert dvm.build("dvm_money_preview", []).startswith("JSON.stringify(window.DVM.moneySetup(false))")
+
+
+def test_quete_contre_mode_argent():
+    plan = '{"field": "Emerald Terrace", "quest": "THE BIG ORDER", "goal": {"t": "mine"}, "p": 0, "reward": 6000, "left": 750}'
+    # la quête rapporte plus : mode argent suspendu, champ de la quête
+    sup, evs, _ = make([plan, '{"money": 25000, "quest": 40000}', "{}", "ok"])
+    sup.money, sup.field = True, "Quartz Ring"
+    sup.replan(1000.0)
+    assert sup.money_hold and sup.field == "Emerald Terrace" and evs[-1][0] == "QUEST_FIELD"
+    # le mode argent rapporte plus : rien ne change
+    sup2, evs2, _ = make([plan, '{"money": 25000, "quest": 20000}'])
+    sup2.money, sup2.field = True, "Quartz Ring"
+    sup2.replan(1000.0)
+    assert sup2.money_hold is None and sup2.field == "Quartz Ring" and evs2 == []

@@ -1101,6 +1101,10 @@ class Bot:
         if self.in_game(img):
             self.chat_tick(img)
         st = self.dvm.poll()
+        if self.dvm.blocked and not self.paused:
+            # cristaux retirés par le serveur : pause (DVM_FAIL déjà émis), rien ne repart sans Alix
+            self.pause("DVM : cristaux retirés par le serveur (voir bridge/control/dvm_blocked)")
+            return
         if st:
             self.money = st.get("coins", self.money)
             if st.get("bagCap"):
