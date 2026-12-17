@@ -1018,14 +1018,16 @@ class Bot:
             finally:
                 inp._xdo("mouseup", 1)
             self.write_status()
-        return False
+        # Sac de 300 : à l'échéance, un sac à moitié plein vaut mieux vendu qu'abandonné.
+        return (self.bag_pct or 0) >= 50
 
     def sell(self):
         units = round((self.bag_pct or 0) * CFG["bag_size"] / 100)
         money_before = self.read_money(self.grab())
         inp.press("e")
         t0 = time.time()
-        while time.time() - t0 < 15:
+        # Vente à 16/s (SALES CHUTE niveau 2) : 300 cristaux = ~19 s.
+        while time.time() - t0 < 15 + CFG["bag_size"] / 10:
             img = self.grab()
             pct, conf = vision.bag_fill(img)
             if conf >= 0.9 and pct == 0:

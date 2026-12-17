@@ -18,10 +18,10 @@ sell_seek: [[0, -12], [-12, 0], [24, 0], [0, 24], [-24, 0], [0, -24]]
 max_sell_retries: 6       # plateforme occupée par d'autres joueurs : réessais espacés
 sell_retry_wait_s: 20
 
-bag_size: 20
+bag_size: 300            # CANVAS POUCH achetée au WORKSHOP le 2026-12-17 08:35 (avant : 20)
 in_field_purple: 0.10     # part de violet à ±90x50 px du personnage (champ >= 0,45, bord 0,13, gué 0,00)
 mine_hold_s: 2.2          # clic gauche maintenu par cible
-mine_timeout_s: 120
+mine_timeout_s: 300      # sac de 300 (08:35) ; à l'échéance, un sac à moitié plein est vendu
 mine_shift: [[60, -20], [-60, 20], [40, 30], [-40, -30]]
 
 route_rounds: 14
