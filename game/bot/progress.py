@@ -157,12 +157,30 @@ class ProgressWriter(threading.Thread):
             json.dump(st, f, ensure_ascii=False)
         os.replace(self.state_path + ".tmp", self.state_path)
 
+    def measured_eta(self, doing, now):
+        """Temps restant d'après le rythme réel du compteur de quête (10 dernières minutes)."""
+        if doing.get("left") is None:
+            return
+        key = (doing.get("quest"), doing.get("quest_field"))
+        if key != getattr(self, "_eta_key", None):
+            self._eta_key, self._eta = key, []
+        self._eta = [(t, l) for t, l in self._eta if now - t <= 600] + [(now, doing["left"])]
+        t0, l0 = self._eta[0]
+        if now - t0 >= 120 and l0 > doing["left"]:
+            rate = (l0 - doing["left"]) / (now - t0)
+            doing["minutes_left"] = round(doing["left"] / rate / 60, 1)
+            doing["rate_per_h"] = round(rate * 3600)
+            doing["eta_source"] = "mesuré"
+        elif "minutes_left" in doing:
+            doing["eta_source"] = "modèle DVM"
+
     def step(self):
         raw = self.cdp.eval(EXPR)
         if not raw:
             return False
         st = self._state()
         data = build(json.loads(raw), st.get("done"), st.get("skills"), st.get("last_skill"))
+        self.measured_eta(data["doing"], time.time())
         if data["skills"] != st.get("skills") or data["last_skill"] != st.get("last_skill"):
             st["skills"], st["last_skill"] = data["skills"], data["last_skill"]
             self._save_state(st)

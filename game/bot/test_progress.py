@@ -45,3 +45,13 @@ def test_nom_filtre():
 def test_nouvelle_competence():
     d = progress.build(RAW, None, ["SLASH"], "SLASH")
     assert d["last_skill"] == "SHOCK"
+
+
+def test_eta_mesuree():
+    w = progress.ProgressWriter.__new__(progress.ProgressWriter)
+    d = {"quest": "Q", "quest_field": "F", "left": 1000, "minutes_left": 1.0}
+    w.measured_eta(d, 0)
+    assert d["eta_source"] == "modèle DVM"
+    d = {"quest": "Q", "quest_field": "F", "left": 700, "minutes_left": 1.0}
+    w.measured_eta(d, 300)                       # 300 cristaux en 5 min -> 1 par s
+    assert d["eta_source"] == "mesuré" and d["minutes_left"] == round(700 / 60, 1) and d["rate_per_h"] == 3600
