@@ -118,3 +118,17 @@ def test_memoire_en_lecture_seule(chat, tmp_path, monkeypatch):
     assert m["old"] == ["J1 est le rival du bot"] and m["notes"][0]["who"] == "J1" and len(m["notes"]) == 1
     # aucune route n'écrit la mémoire
     assert not any("memory" in r.path for r in chat.ca.router.routes)
+
+
+def test_texte_deja_en_file_refuse(chat):
+    h = H(chat)
+    r = chat.post("/api/cmd", json={"op": "chat", "arg": "moi je pue ? c'est ton écran"}, headers=h)
+    assert r.status_code == 200
+    r = chat.post("/api/cmd", json={"op": "chat", "arg": "Moi je pue ?  c'est ton écran"}, headers=h)
+    assert r.status_code == 409 and "déjà déposé" in r.text
+    # la proposition de l'agent au même texte ne part pas non plus en double
+    chat.draft("20261216T200000-bbbbbb", text="moi je pue ? c'est ton écran")
+    r = chat.post("/api/chat/draft", json={"id": "20261216T200000-bbbbbb", "action": "send"}, headers=h)
+    assert r.status_code == 409
+    assert opchat_texts(chat) == ["moi je pue ? c'est ton écran"]
+    assert chat.post("/api/cmd", json={"op": "chat", "arg": "autre chose"}, headers=h).status_code == 200

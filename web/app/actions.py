@@ -67,9 +67,42 @@ def build_line(op, arg):
 OPCHAT_DIR = os.environ.get("OPCHAT_DIR", "/opchat")
 
 
+DUP_WINDOW_S = 600
+
+
+def _same(a, b):
+    return " ".join(str(a).lower().split()) == " ".join(str(b).lower().split())
+
+
+def recent_duplicate(text, window=DUP_WINDOW_S):
+    """Même texte déjà déposé dans /opchat il y a moins de 10 min (envoyé ou encore en file) -> son id, sinon None."""
+    try:
+        names = [n for n in os.listdir(OPCHAT_DIR) if n.endswith(".json") and not n.startswith(".")]
+    except OSError:
+        return None
+    limit = time.time() - window
+    for n in names:
+        p = os.path.join(OPCHAT_DIR, n)
+        try:
+            if os.path.getmtime(p) < limit:
+                continue
+            with open(p, encoding="utf-8") as f:
+                if _same(json.load(f).get("text", ""), text):
+                    return n[:-5]
+        except (OSError, ValueError, AttributeError):
+            continue
+    return None
+
+
 def write_opchat(text):
     """Chat de l'opérateur : un fichier JSON par message dans /opchat (monté en écriture ici seulement).
-    Le bot l'envoie via guardd (filtre de sortie, 1 message / 20 s, 30 / h). cmd.txt refuse « chat »."""
+    Le bot l'envoie via guardd (filtre de sortie, 1 message / 20 s, 30 / h). cmd.txt refuse « chat ».
+    Un texte identique déjà déposé depuis moins de 10 min est refusé : le jeu peut mettre plus d'une minute à
+    taper un message en file, et un second envoi le doublerait."""
+    dup = recent_duplicate(text)
+    if dup:
+        raise HTTPException(409, f"Message identique déjà déposé ({dup[9:11]}:{dup[11:13]}:{dup[13:15]}), "
+                                 "peut-être encore en file : il partira une seule fois.")
     ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     mid = time.strftime("%Y%m%dT%H%M%S") + "-" + secrets.token_hex(3)
     d = OPCHAT_DIR

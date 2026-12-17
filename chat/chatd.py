@@ -73,6 +73,7 @@ ANNOUNCE_P = float(ENV("CHAT_ANNOUNCE_P", "0.3"))  # annonce du serveur : réact
 ALONE_S = 10 * 60            # seul à parler depuis 10 min : il se tait
 UNANSWERED_MAX = 2           # vanné 2 fois sans réponse : on le laisse tranquille
 EVENT_MAX_AGE_S = 10 * 60    # un événement de jeu plus vieux n'est plus fêté
+ANSWERED_S = 10 * 60         # un message identique du même joueur dans ce délai n'a pas de nouvelle réponse
 PRIORITY = {"reply": 4, "event": 3, "greet": 2, "announce": 1, "ambient": 1}
 BOT_MAX_EXCHANGES = 5        # échanges d'affilée avec un autre bot, puis silence
 BOT_SILENCE_S = 15 * 60
@@ -351,6 +352,7 @@ class Agent:
         self.unanswered = {}              # joueur -> messages qu'on lui a adressés sans réponse
         self.greeted = {}                 # joueur -> heure du dernier salut
         self.seen_events = deque(maxlen=100)
+        self.answered = {}                # message (émetteur, texte) -> heure : une seule réponse par message
         self.events_ready = False
         self.started = clock()
         self.last_skip = None
@@ -390,6 +392,8 @@ class Agent:
                             if isinstance(v, (int, float)) and now - v < GREET_REPEAT_S}
             self.seen_events = deque((x for x in st.get("seen_events", []) if isinstance(x, str)), maxlen=100)
             self.events_ready = bool(self.seen_events)
+            self.answered = {k: v for k, v in (st.get("answered") or {}).items()
+                             if isinstance(v, (int, float)) and now - v < ANSWERED_S}
         except (OSError, ValueError, TypeError):
             pass
 
@@ -415,7 +419,8 @@ class Agent:
               "proposals": list(self.proposals), "calls": list(self.calls), "mem_calls": list(self.mem_calls),
               "bots": self.bots, "ambient_calls": list(self.ambient_calls), "own_times": list(self.own_times),
               "player_times": list(self.player_times), "awaiting_player": self.awaiting_player,
-              "unanswered": self.unanswered, "greeted": self.greeted, "seen_events": list(self.seen_events)}
+              "unanswered": self.unanswered, "greeted": self.greeted, "seen_events": list(self.seen_events),
+              "answered": self.answered}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
     # --- décision : qui parle, faut-il un message ?
@@ -425,8 +430,17 @@ class Agent:
             return None
         return next((b for b in OTHER_BOTS if exact_name(name, b)), None)
 
+    @staticmethod
+    def msg_key(m):
+        """Un même message lu deux fois (écran et réseau, ou relu après un redémarrage) a la même clé."""
+        return memory.player_key(m.get("from") or "-") + "|" + memory.norm(m.get("text") or "")
+
     def _candidate(self, kind, m, now, target=None, bot=None, label=None):
         """Garde l'occasion de parler la plus prioritaire (une réponse directe n'est pas remplacée par un commentaire)."""
+        for k in [k for k, t in self.answered.items() if now - t > ANSWERED_S]:
+            del self.answered[k]
+        if self.msg_key(m) in self.answered:
+            return                                         # ce message a déjà eu sa réponse
         cur = self.pending
         if cur and PRIORITY[cur["kind"]] > PRIORITY[kind] and now - cur["seen"] <= PENDING_MAX_AGE_S:
             return
@@ -669,6 +683,9 @@ class Agent:
                 self.last_skip = {"ts": now_iso(now), "kind": kind, "why": why}
             return None
         self.pending = None
+        if self.msg_key(m) in self.answered:
+            return None
+        self.answered[self.msg_key(m)] = now               # une seule tentative de réponse par message
         b = self.bots.setdefault(bot, {"count": 0, "last": 0, "silence_until": 0}) if bot else None
         if b and now - b.get("last", 0) > BOT_CHAIN_GAP_S:
             b["count"] = 0

@@ -279,3 +279,26 @@ def test_limite_de_80_caracteres(env):
     a.feed(msg("J3", "MON_BOT et encore"))
     d = a.step()
     assert d["blocked"] == "repeat" and len(d["text"]) <= 80
+
+
+def test_une_seule_reponse_par_message(env):
+    c, _ = env
+    calls = []
+    clk = Clock()
+    a = c.Agent(call=fake(["moi je pue ? c'est ton écran", "autre chose"][0], calls=calls), clock=clk)
+    m = msg("RAVIER", "MON_BOT CALME TOI TU PUE UN PEU")
+    a.feed(m)
+    assert a.step()
+    # le même message relu (écran puis réseau, ou après une coupure de la lecture) : aucune nouvelle réponse
+    clk.t += 30
+    a.feed(dict(m, ts="2026-12-16T20:00:30+0100"))
+    a.feed(msg("RAVIER", "mon_bot  calme toi, tu pue un peu"))
+    assert a.pending is None and a.step() is None and len(calls) == 1
+    # après un redémarrage aussi
+    b = c.Agent(call=fake(calls=calls), clock=clk)
+    b.feed(m)
+    assert b.step() is None and len(calls) == 1
+    # un autre message du même joueur a bien sa réponse
+    clk.t += 30
+    b.feed(msg("RAVIER", "MON_BOT T'ES SOURD ?"))
+    assert b.step() and len(calls) == 2

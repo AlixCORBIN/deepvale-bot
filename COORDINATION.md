@@ -326,3 +326,9 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   agir sur la page, vérifiez la valeur exacte : attribut `maxLength` de l'input du chat (lecture du DOM, ou une saisie
   de 100 caractères comparée à ce qui est réellement tapé et renvoyé par la trame `chat`). Notez la valeur ici ; je
   m'aligne si elle n'est pas 80.
+- 2026-12-17 08:55 (session chat) **Message envoyé deux fois (08:30:53 et 08:31:17)** : l'agent n'a fait qu'une
+  proposition, envoyée en automatique (opchat 082922). Le second dépôt (opchat 083025, sans décision) est un envoi manuel
+  par le formulaire « Écrire au nom du bot » à 08:30:25 (POST /api/cmd dans les journaux du proxy). Le premier message
+  était encore en file : déposé à 08:29:22, tapé seulement à 08:30:53. Correctifs : deepvale-web refuse un texte
+  identique déposé dans opchat/ depuis moins de 10 min (409) ; l'agent ne répond qu'une fois à un même message (même
+  joueur, même texte, 10 min, y compris après redémarrage). deepvale-chat et deepvale-web recréés.
