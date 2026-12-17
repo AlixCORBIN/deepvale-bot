@@ -134,6 +134,7 @@ class Supervisor:
         self.settings = {}
         self.t_replan, self.manual_field_until = 0.0, 0.0
         self.retry_t = 0.0
+        self.reinjects = []
         self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué)
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         try:
@@ -304,7 +305,11 @@ class Supervisor:
         if r == "NODVM":
             # Page rechargée (reconnexion) : DVM a disparu. On le remet une fois par 10 min, sinon échec.
             if self.active:
-                if now - self.reinjected_t > 600:
+                # Page rechargée (mise à jour ou reconnexion du serveur, parfois plusieurs fois de suite) :
+                # réinjection, sauf au-delà de 4 en 30 min (boucle).
+                self.reinjects = [t for t in self.reinjects if now - t < 1800]
+                if len(self.reinjects) < 4:
+                    self.reinjects.append(now)
                     self.reinjected_t = now
                     try:
                         self.start(self.field or "Amethyst Isle")
@@ -312,7 +317,7 @@ class Supervisor:
                     except Exception as e:
                         self.fail(f"réinjection : {e}")
                 else:
-                    self.fail("DVM disparu deux fois en 10 min")
+                    self.fail("DVM disparu plus de 4 fois en 30 min")
             return None
         try:
             st = json.loads(r)
