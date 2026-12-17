@@ -27,6 +27,7 @@ STATUS = os.path.join(BRIDGE, "status.json")
 STATE = os.path.join(BRIDGE, "brain_state.json")
 RUNS = os.path.join(BRIDGE, "brain_runs")
 INBOX = os.path.join(BRIDGE, "inbox")
+HEARTBEAT = os.path.join(BRIDGE, "control", "session_heartbeat")
 
 ENV = os.environ.get
 PER_HOUR = int(ENV("BRAIN_WAKE_PER_HOUR", "3"))
@@ -43,6 +44,7 @@ RUN_TIMEOUT_S = float(ENV("BRAIN_RUN_TIMEOUT_S", "900"))
 MAX_TURNS = ENV("BRAIN_MAX_TURNS", "25")
 MODEL = ENV("BRAIN_MODEL", "")
 KEEP_RUNS = 300
+SESSION_FRESH_S = float(ENV("BRAIN_SESSION_FRESH_S", str(20 * 60)))
 
 CRITICAL = {"LOGIN_REQUIRED", "NEED_HUMAN", "BOT_RESTART_LIMIT", "OPERATOR_MESSAGE"}
 PRIORITY = {"UNLOCK", "NEW_ITEM", "NEW_SKILL", "NEW_NPC", "DIALOG", "ANNOUNCE", "NEW_QUEST"}
@@ -84,6 +86,15 @@ def classify(ev):
     if t in NORMAL:
         return "ordinaire"
     return None
+
+
+def session_active():
+    """Une session Claude interactive pilote le bot (battement de cœur de moins de 20 min) : le brain ne doit
+    envoyer aucune commande ; il peut seulement observer et noter (relais du 2026-12-17)."""
+    try:
+        return time.time() - os.path.getmtime(HEARTBEAT) < SESSION_FRESH_S
+    except OSError:
+        return False
 
 
 def brain_off():
@@ -190,6 +201,7 @@ class Watcher:
         ordinary_d = self._day_count("ordinaire") + self._day_count("prioritaire_q")
         write_json_atomic(STATE, {
             "enabled": not brain_off(),
+            "session_active": session_active(),
             "running": running,
             "wakeups_today": self._day_count(),
             "last_wake": self.last_wake,
@@ -261,9 +273,14 @@ class Watcher:
             self.first_pending = time.time()
 
     # ------------------------------------------------------------------ réveil
-    def context(self, cls, batch):
+    def context(self, cls, batch, observe=False):
         types = sorted({ev.get("type") for _, _, ev in batch})
         lines = [f"Réveil du {now_iso()}. Classe : {cls}. Raison : {', '.join(types)}."]
+        if observe:
+            lines += ["", "MODE OBSERVATION : une session Claude interactive pilote le bot en ce moment (battement de "
+                          "cœur bridge/control/session_heartbeat récent). N'envoie AUCUNE commande et ne modifie rien : "
+                          "lis, puis note ce que tu vois avec journal.sh (et réponds à Alix dans outbox/ s'il y a un "
+                          "message). Les commandes sont d'ailleurs refusées dans ce mode."]
         ops = [ev for _, _, ev in batch if ev.get("type") == "OPERATOR_MESSAGE"]
         for ev in ops:
             d = ev["data"]
@@ -280,13 +297,14 @@ class Watcher:
         lines += ["", "Suis la procédure de brain/brain_prompt.md. Une seule intention, puis termine."]
         return "\n".join(lines)
 
-    def run(self, cls, batch):
+    def run(self, cls, batch, observe=False):
         stamp = time.strftime("%Y%m%dT%H%M%S")
         out_path = os.path.join(RUNS, f"{stamp}.jsonl")
-        cmd = ["claude", "-p", self.context(cls, batch),
+        settings = "settings_observe.json" if observe else "settings.json"
+        cmd = ["claude", "-p", self.context(cls, batch, observe),
                "--output-format", "stream-json", "--verbose",
                "--max-turns", str(MAX_TURNS),
-               "--settings", os.path.join(W, "brain", "settings.json"),
+               "--settings", os.path.join(W, "brain", settings),
                "--append-system-prompt-file", os.path.join(W, "brain", "brain_prompt.md"),
                "--permission-mode", "dontAsk",
                "--no-session-persistence"]
@@ -296,7 +314,8 @@ class Watcher:
         self.last_wake, self.last_reason = now_iso(), ", ".join(types)
         self.last_run_t = time.time()
         self.write_state(running=True)
-        append_event("BRAIN_WAKE", cls=cls, reason=self.last_reason, run=os.path.basename(out_path))
+        append_event("BRAIN_WAKE", cls=cls, reason=self.last_reason, run=os.path.basename(out_path),
+                     mode="observation" if observe else "pilotage")
         log(f"réveil ({cls}) : {self.last_reason} -> {os.path.basename(out_path)}")
         ok, why = False, None
         t0 = time.time()
@@ -362,7 +381,7 @@ class Watcher:
         self.poll_inbox()
         self.poll_status()
         t = time.time()
-        if t - self.last_run_t > PERIODIC_S and not any(ev.get("type") == "PERIODIC" for _, _, ev in self.pending):
+        if not session_active() and t - self.last_run_t > PERIODIC_S and not any(ev.get("type") == "PERIODIC" for _, _, ev in self.pending):
             self.add({"ts": now_iso(), "type": "PERIODIC", "data": {}})
         # Les ordinaires qui attendent depuis plus d'une heure sont abandonnés (la situation a changé).
         keep = []
@@ -380,7 +399,12 @@ class Watcher:
             return
         if brain_off():
             return
+        observe = session_active()
+        if observe and not any(c == "critique" for _, c, _ in self.pending):
+            return                        # la session pilote : les autres événements attendent la relève
         cls = min((c for _, c, _ in self.pending), key=RANK.get)
+        if observe:
+            cls = "critique"
         gap = 30 if cls == "critique" else MIN_GAP_S
         if t - self.last_run_t < gap:
             return
@@ -395,10 +419,15 @@ class Watcher:
                         break
         if not ok:
             return
-        batch = list(self.pending)
-        self.pending, self.first_pending = [], None
+        if observe:                       # en observation, seuls les critiques partent ; le reste attend
+            batch = [x for x in self.pending if x[1] == "critique"]
+            self.pending = [x for x in self.pending if x[1] != "critique"]
+            self.first_pending = time.time() if self.pending else None
+        else:
+            batch = list(self.pending)
+            self.pending, self.first_pending = [], None
         self.history.append((time.time(), count_as))
-        success = self.run(cls, batch)
+        success = self.run(cls, batch, observe)
         if success:
             self.finish_inbox()
         else:                             # message d'Alix non traité : il sera relu au prochain essai

@@ -1,5 +1,6 @@
 """Tests du watcher (sans lancer Claude)."""
 import json
+import os
 import time
 
 import watcher as w
@@ -43,7 +44,7 @@ def test_quotas(tmp_path, monkeypatch):
 def test_debounce_et_lot(tmp_path, monkeypatch):
     x, b = make(tmp_path, monkeypatch)
     runs = []
-    monkeypatch.setattr(x, "run", lambda cls, batch: runs.append((cls, [e["type"] for _, _, e in batch])) or True)
+    monkeypatch.setattr(x, "run", lambda cls, batch, observe=False: runs.append((cls, [e["type"] for _, _, e in batch])) or True)
     with open(b / "events.log", "a") as f:
         for t in ("SOLD", "NEW_ITEM", "STUCK", "CHAT"):
             f.write(json.dumps({"ts": "x", "type": t, "data": {}}) + "\n")
@@ -60,7 +61,7 @@ def test_message_alix(tmp_path, monkeypatch):
     x, b = make(tmp_path, monkeypatch)
     (b / "inbox" / "20261216T120000-abc.json").write_text(json.dumps({"id": "abc", "text": "Bonjour"}))
     ctxs = []
-    monkeypatch.setattr(x, "run", lambda cls, batch: ctxs.append(x.context(cls, batch)) or True)
+    monkeypatch.setattr(x, "run", lambda cls, batch, observe=False: ctxs.append(x.context(cls, batch)) or True)
     x.last_run_t = time.time() - 200
     x.step()
     x.first_pending -= 11
@@ -80,3 +81,30 @@ def test_brain_off(tmp_path, monkeypatch):
     x.last_run_t = time.time() - 200
     x.step()
     assert runs == []
+
+
+def test_session_active_bloque_le_pilotage(tmp_path, monkeypatch):
+    x, b = make(tmp_path, monkeypatch)
+    (b / "control").mkdir()
+    hb = b / "control" / "session_heartbeat"
+    monkeypatch.setattr(w, "HEARTBEAT", str(hb))
+    hb.write_text("x")
+    runs = []
+    monkeypatch.setattr(x, "run", lambda cls, batch, observe=False: runs.append((cls, observe,
+                        [e["type"] for _, _, e in batch])) or True)
+    x.last_run_t = time.time() - 200
+    x.add({"type": "STUCK", "data": {"recovered": True}})
+    x.add({"type": "NEW_ITEM", "data": {}})
+    x.first_pending -= 11
+    x.step()
+    assert runs == []                                    # la session pilote : rien ne part
+    x.add({"type": "LOGIN_REQUIRED", "data": {}})
+    x.step()
+    assert runs == [("critique", True, ["LOGIN_REQUIRED"])]   # critique en observation seulement
+    assert len(x.pending) == 2
+    old = time.time() - 21 * 60
+    os.utime(hb, (old, old))                             # battement arrêté depuis 21 min : relève
+    x.last_run_t = time.time() - 200
+    x.first_pending = time.time() - 11
+    x.step()
+    assert runs[-1][1] is False and sorted(runs[-1][2]) == ["NEW_ITEM", "STUCK"]
