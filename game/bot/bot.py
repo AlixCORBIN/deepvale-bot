@@ -982,6 +982,13 @@ class Bot:
             targets = vision.crystal_targets(img, self.mine_color)
             if self.dense_color:
                 targets = vision.dense_only(img, targets, self.dense_color)
+            if not targets and self.mine_color == "emerald_dim":
+                # Émeraudes éparses : marcher vers la plus proche visible dans le champ plutôt qu'au hasard.
+                far = vision.dense_only(img, vision.crystal_targets(img, self.mine_color, radius=420), self.dense_color)
+                if far:
+                    x, y = far[0]
+                    nav.goto(x - vision.CHAR[0], y - vision.CHAR[1], tol=20, max_steps=4, log=lambda m: None)
+                    continue
             if not targets:
                 no_target += 1
                 if no_target > 3:
