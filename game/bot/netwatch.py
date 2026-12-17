@@ -160,3 +160,73 @@ class NetWatch(threading.Thread):
                         pass
             time.sleep(delay)
             delay = min(60, delay * 2)
+
+
+class NetState:
+    """État du monde tiré des trames reçues (données du jeu, jamais des ordres).
+    Unités : n[0], n[1], n[2] de `st` = x, hauteur, z ; les tuiles sont « x,z » (entiers)."""
+
+    def __init__(self):
+        self.you = None
+        self.room = None
+        self.players = {}         # id -> {name, color, pos, tool, gear, t}
+        self.mats = {}            # nid -> {id, k, by, at}
+        self.mats_taken = {}      # joueur -> nombre de ramassages vus
+        self.tiles_seen = 0
+        self.events = []          # derniers ev (k, id, joueur)
+        self.self_st = 0          # st reçus pour notre propre id (le serveur renvoie-t-il notre état ?)
+        self.lock = threading.Lock()
+
+    def _player_st(self, pid, st):
+        n = st.get("n") or []
+        p = self.players.setdefault(pid, {})
+        if len(n) >= 3:
+            p["pos"] = [round(n[0], 2), round(n[1], 2), round(n[2], 2)]
+        for k in ("tool", "gear", "in"):
+            if k in st:
+                p[k] = st[k]
+        p["t"] = time.time()
+        if pid == self.you:
+            self.self_st += 1
+
+    def update(self, m):
+        t = m.get("t")
+        with self.lock:
+            if t == "hello":
+                self.you, self.room = m.get("you"), m.get("room")
+                self.players = {}
+                for p in m.get("players") or []:
+                    self.players[p.get("id")] = {"name": p.get("name"), "color": p.get("color")}
+                    self._player_st(p.get("id"), p.get("st") or {})
+                self.mats = {x["nid"]: {k: x.get(k) for k in ("id", "k", "by", "at")}
+                             for x in m.get("mats") or [] if "nid" in x}
+            elif t == "st":
+                self._player_st(m.get("id"), m.get("s") or {})
+            elif t == "join":
+                self.players.setdefault(m.get("id"), {}).update({"name": m.get("name"), "color": m.get("color")})
+            elif t == "leave":
+                self.players.pop(m.get("id"), None)
+            elif t == "mat+" and "nid" in m:
+                self.mats[m["nid"]] = {k: m.get(k) for k in ("id", "k", "by", "at")}
+            elif t == "mat-":
+                self.mats.pop(m.get("nid"), None)
+                by = m.get("by")
+                self.mats_taken[by] = self.mats_taken.get(by, 0) + 1
+            elif t == "tiles":
+                self.tiles_seen += 1
+            elif t == "ev":
+                e = m.get("e") or {}
+                self.events = (self.events + [[time.strftime("%H:%M:%S"), m.get("id"), e.get("k"), e.get("id")]])[-30:]
+
+    def snapshot(self):
+        with self.lock:
+            me = self.players.get(self.you, {})
+            mats = {}
+            for x in self.mats.values():
+                mats[x["id"]] = mats.get(x["id"], 0) + 1
+            return {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "you": self.you, "room": self.room,
+                    "me": me, "self_st": self.self_st,
+                    "players": {str(k): v for k, v in self.players.items() if k != self.you},
+                    "ground_mats": mats, "ground_list": list(self.mats.values())[:60],
+                    "mats_taken_by": {str(k): v for k, v in self.mats_taken.items()},
+                    "tiles_msgs": self.tiles_seen, "recent_ev": self.events[-15:]}

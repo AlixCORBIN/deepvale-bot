@@ -136,11 +136,14 @@ class Bot:
         self._chat_glyph_t = 0
         self._chat_miss_t = {}
         self.net = None
+        self._netstate_t = 0
         if CFG.get("cdp_port"):
             # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
+            self.netstate = netwatch.NetState()
             self.net = netwatch.NetWatch(
                 CFG["cdp_port"], lambda ev: event("CHAT", **ev), log,
-                sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None)
+                sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None,
+                on_message=self.netstate.update)
             self.net.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self._opchat_wait_ev = 0
@@ -267,6 +270,9 @@ class Bot:
             "cpu_pct": cpu, "load_avg": load, "bot_version": self.version, "quest": self.quest,
             "net": None if self.net is None else {"live": self.net.live(), "counts": dict(self.net.counts)},
         })
+        if self.net is not None and time.time() - self._netstate_t > 5:
+            self._netstate_t = time.time()
+            write_json_atomic(os.path.join(BRIDGE, "net_state.json"), self.netstate.snapshot())
 
     def abort_reason(self):
         """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,

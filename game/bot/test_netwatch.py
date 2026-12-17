@@ -35,3 +35,16 @@ def test_masquage_des_champs_sensibles():
     r = netwatch.redact({"t": "hello", "cid": "c1", "token": "abc", "user": {"Password": "x", "name": "n"}, "sessionId": 3})
     assert r["token"] == r["sessionId"] == r["cid"] == "<masqué>"
     assert r["user"]["Password"] == "<masqué>" and r["user"]["name"] == "n"
+
+
+def test_netstate():
+    s = netwatch.NetState()
+    s.update({"t": "hello", "you": 20, "room": 1, "players": [{"id": 5, "name": "P", "color": "#fff",
+              "st": {"n": [1.234, 2, 3.456], "tool": 3}}], "mats": [{"nid": "a", "id": "feather", "k": "1,2"}]})
+    s.update({"t": "mat+", "nid": "b", "id": "sunstone", "k": "3,4", "by": 5})
+    s.update({"t": "mat-", "nid": "a", "by": 5})
+    s.update({"t": "st", "id": 20, "s": {"n": [10, 0, 20]}})
+    snap = s.snapshot()
+    assert snap["me"]["pos"] == [10, 0, 20] and snap["self_st"] == 1
+    assert snap["players"]["5"]["pos"] == [1.23, 2, 3.46]
+    assert snap["ground_mats"] == {"sunstone": 1} and snap["mats_taken_by"] == {"5": 1}
