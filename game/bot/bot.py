@@ -466,7 +466,7 @@ class Bot:
             self.mine_color, self.dense_color = (color or "any"), quests.dense_color(field)
             # Émeraudes du Quartz Ring : rares, vives (masque emerald normal). Le masque sombre « emerald_dim » visait
             # les tiges vertes des fleurs violettes (mesuré 2026-12-17 : 11 sacs, 0 émeraude).
-            self.sparse = (color == "emerald" and field == "quartz")
+            self.sparse = (color, field) in (("emerald", "quartz"), ("quartz", "amethyst"))
             self.no_slash = bool(color)
             try:
                 r = self.mine()

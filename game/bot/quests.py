@@ -12,7 +12,7 @@ import input as inp
 import nav
 import vision as v
 
-FIELDS = ("quartz", "emerald", "prism", "hotspring")
+FIELDS = ("quartz", "emerald", "prism", "hotspring", "amethyst")
 TO_FLINT = ((67, -159), (-60, -150), (-300, 0), (-400, -100))
 
 
@@ -174,6 +174,15 @@ def route_hotspring(b):
     return ok, None if ok else "Hot Spring Rocks : champ non trouvé"
 
 
+def route_amethyst(b):
+    """Amethyst Isle : le trajet de la boucle normale (gué, tableau, téléportation)."""
+    b.go_home("île")
+    ok = b.go_field()
+    if ok:
+        go_deep(b, "amethyst")
+    return ok, None if ok else "Amethyst Isle non atteinte"
+
+
 ROUTE_TIMEOUT = {"hotspring": 600}     # téléportation + 11 pas souvent contournés : 240 s ne suffisent pas
 
-ROUTES = {"quartz": route_quartz, "emerald": route_emerald, "prism": route_prism, "hotspring": route_hotspring}
+ROUTES = {"amethyst": route_amethyst, "quartz": route_quartz, "emerald": route_emerald, "prism": route_prism, "hotspring": route_hotspring}
