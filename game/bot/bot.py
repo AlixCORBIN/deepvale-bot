@@ -986,6 +986,17 @@ class Bot:
         self.opchat_tick(img)
         self.chat_tick(img)
         self.novelty.tick(img, zone=self.location or self.state)
+        if self.net is not None and self.netstate.snap_wanted:
+            # Un objet vient de tomber pour nous (trame mat+) : capture pour le repérer à l'écran.
+            name, self.netstate.snap_wanted = self.netstate.snap_wanted, None
+            try:
+                d = "/data/screenshots/drops"
+                os.makedirs(d, exist_ok=True)
+                if len(os.listdir(d)) < 200:
+                    cv2.imwrite(f"{d}/{time.strftime('%H%M%S')}_{re.sub(r'[^A-Za-z0-9_,-]', '_', name)}.jpg", img,
+                                [cv2.IMWRITE_JPEG_QUALITY, 90])
+            except OSError:
+                pass
         pct, conf = vision.bag_fill(img)
         if conf >= 0.9:
             self.bag_pct = pct

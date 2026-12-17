@@ -177,6 +177,7 @@ class NetState:
         except (OSError, ValueError, TypeError):
             pass
         self.own = {"drops": {}, "pickups": 0}            # objets tombés pour nous / ramassés par nous
+        self.snap_wanted = None                            # capture demandée au fil principal du bot
         self.players = {}         # id -> {name, color, pos, tool, gear, t}
         self.mats = {}            # nid -> {id, k, by, at}
         self.mats_taken = {}      # joueur -> nombre de ramassages vus
@@ -225,6 +226,7 @@ class NetState:
                 if m.get("by") == self.you and self.you is not None:
                     self.own["drops"][m.get("id")] = self.own["drops"].get(m.get("id"), 0) + 1
                     self._mlog("drop", m)
+                    self.snap_wanted = f"drop_{m.get('id')}_{m.get('k')}"
             elif t == "mat-":
                 gone = self.mats.pop(m.get("nid"), None)
                 by = m.get("by")
