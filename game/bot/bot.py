@@ -62,6 +62,9 @@ def log(msg):
         f.write(line + "\n")
 
 
+quests.LOG = log
+
+
 CHAT_IN = os.environ.get("CHAT_IN_DIR", "/chat_in")
 _EVENT_LOCK = threading.Lock()          # le bot et le lecteur réseau (netwatch) écrivent tous deux
 CHAT_KINDS = ("CHAT", "CHAT_SENT", "CHAT_REFUSED")

@@ -16,8 +16,12 @@ FIELDS = ("quartz", "emerald", "prism", "hotspring")
 TO_FLINT = ((67, -159), (-60, -150), (-300, 0), (-400, -100))
 
 
-def _q(_m):
-    return None
+LOG = None          # bot.log, branché par bot.py : journal des trajets de quête (étapes et contournements)
+
+
+def _q(m):
+    if LOG:
+        LOG("trajet : " + m)
 
 
 def dense_color(field):
@@ -68,9 +72,11 @@ def route_quartz(b):
 
 
 def route_emerald(b):
+    t0 = time.time()
     b.go_home("terrasse")
     for dx, dy in TO_FLINT:
         nav.goto(dx, dy, log=_q)
+    _q(f"émeraude : campement de Flint atteint ({time.time() - t0:.0f} s)")
     for dx, dy in ((-40, -70),) * 8:      # remonter le chemin jusqu'à voir les escaliers en entier
         if v.find(b.grab(), "stairs", 0.85)[0] is not None:
             break
@@ -80,6 +86,7 @@ def route_emerald(b):
         b.servo("stairs", (140, 140), 0.8, tol=20)     # à droite des escaliers : passer par le chemin
     if not b.servo("stairs", (38, 140), 0.8, tol=30):
         return False, "escaliers de la terrasse non atteints"
+    _q(f"émeraude : pied des escaliers ({time.time() - t0:.0f} s)")
     for _ in range(3):
         inp.hold("w", 500)
         inp.hold("a", 200)
