@@ -26,6 +26,7 @@ sys.path.insert(0, HERE)
 sys.path.insert(0, "/opt/guard")
 import input as inp  # noqa: E402
 import chatparse  # noqa: E402
+import dvm  # noqa: E402
 import netwatch  # noqa: E402
 import novelty  # noqa: E402
 import quests  # noqa: E402
@@ -150,6 +151,8 @@ class Bot:
                 on_message=self.netstate.update)
             self.net.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
+        self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
+        self._progress = None
         self._opchat_wait_ev = 0
         self.problem = None
         self.cycle_count = 0
@@ -275,6 +278,9 @@ class Bot:
             "cycle_avg_last10": avg, "fps": self.render_fps, "capture_fps": capture_fps,
             "cpu_pct": cpu, "load_avg": load, "bot_version": self.version, "quest": self.quest,
             "net": None if self.net is None else {"live": self.net.live(), "counts": dict(self.net.counts)},
+            "dvm": None if not self.dvm.status else {k: self.dvm.status.get(k) for k in
+                    ("on", "phase", "field", "coins", "bag", "bagCap", "mats", "pos", "sellLv", "tool", "trips", "sold")}
+                   | {"active": self.dvm.active},
         })
         if self.net is not None and time.time() - self._netstate_t > 5:
             self._netstate_t = time.time()
@@ -559,6 +565,8 @@ class Bot:
         log(f"commande : {line}")
         try:
             if op == "pause" and not a:
+                if self.dvm.active:
+                    self.dvm.stop("pause")
                 self.pause("commande pause")
             elif op == "pause" and a == ["brain_test"]:
                 # Pause de test du superviseur (phase 6) : réveille le brain, qui doit la lever avec « resume ».
@@ -619,6 +627,17 @@ class Bot:
                 self.quest = None
                 self.save_quest()
                 self.set_state("IDLE")
+            elif op.startswith("dvm_"):
+                # Liste blanche (dvm.build) : expressions fixes, arguments validés ; jamais de JS libre.
+                if op == "dvm_start":
+                    inp.release_all()
+                    self.unpause()
+                    self.quest = None
+                    self.save_quest()
+                r = self.dvm.command(op, a)
+                if op == "dvm_start":
+                    self.set_state("DVM")
+                log(f"{op} : {str(r)[:200]}")
             elif op == "chat":
                 # Jamais depuis cmd.txt (le brain peut l'écrire). Le chat de l'opérateur passe par /opchat,
                 # que seule l'interface web peut écrire, puis par guardd (voir guard/opchat.py).
@@ -1045,6 +1064,33 @@ class Bot:
         return False
 
     # ------------------------------------------------------------ boucle
+    def dvm_tick(self):
+        """DVM joue : le bot lit le chat, publie les vraies valeurs et surveille (dvm.Supervisor.poll)."""
+        if self.state != "DVM":
+            self.set_state("DVM")
+        img = self.grab()
+        self.opchat_tick(img)
+        if self.in_game(img):
+            self.chat_tick(img)
+        st = self.dvm.poll()
+        if st:
+            self.money = st.get("coins", self.money)
+            if st.get("bagCap"):
+                self.bag_pct = round(100 * (st.get("bag") or 0) / st["bagCap"])
+            pr = self.dvm.progress()
+            if {k: v for k, v in pr.items() if k != "ts"} != self._progress:
+                self._progress = {k: v for k, v in pr.items() if k != "ts"}
+                write_json_atomic(os.path.join(BRIDGE, "progress.json"), pr)
+        if not self.dvm.active:
+            # DVM_FAIL : retour à la boucle vision.
+            log("DVM inactif : retour à la boucle vision")
+            self.unpause()
+            self.set_state("IDLE")
+            return
+        if time.time() - self._status_t > 2:
+            self.write_status()
+        time.sleep(1)
+
     def check_frozen(self, img):
         sig = vision.frame_signature(img)
         self.sigs = (self.sigs + [sig])[-CFG["frozen_frames"]:]
@@ -1076,9 +1122,14 @@ class Bot:
     def tick(self):
         self.read_commands()
         if stop_requested():
+            if self.dvm.active:
+                self.dvm.stop("STOP")
             if not self.paused:
                 self.pause("STOP")
             time.sleep(2)
+            return
+        if self.dvm.active:
+            self.dvm_tick()
             return
         if self.paused:
             img = self.grab()

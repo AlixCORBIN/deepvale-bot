@@ -1,0 +1,343 @@
+"""Superviseur de DVM (macro de farm dans la page, règle §1.1 mise à jour par Alix le 2026-12-17).
+
+- Le JavaScript injecté vient UNIQUEMENT de /opt/guard/dvm/dvm.js (guard/dvm/, lecture seule pour le brain et le bot).
+- Les commandes cmd.txt `dvm_*` sont traduites en expressions FIXES, arguments validés (liste blanche, bornes) et
+  encodés en JSON : aucun texte libre n'atteint Runtime.evaluate. Le chat n'a aucun chemin vers ce module.
+- Toutes les 10 s : DVM.status() -> bridge/dvm.json, valeurs exactes pour status.json et progress.json.
+- Garde-fous : rien gagné pendant 5 min, DVM arrêté seul, ou window.__mine absent -> dvm_stop, DVM_FAIL, retour à la
+  boucle vision du bot.
+- SHOP_CHECK : quand un article de shop_targets.json devient achetable selon les règles (réserve 2.000, 30 % au plus),
+  un événement réveille le brain (une fois par article et par heure).
+"""
+import json
+import os
+import re
+import time
+import urllib.request
+
+try:
+    import websocket
+except ImportError:          # tests hors conteneur
+    websocket = None
+
+JS_PATH = "/opt/guard/dvm/dvm.js"
+HERE = os.path.dirname(os.path.abspath(__file__))
+FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
+          "Quartz Cavern", "Obsidian Shelf", "Charred Grove", "Pyrite Steps", "The Sacred Circle")
+IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9]{1,23}$")
+# option -> (type, min, max)
+SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.0), "autoBuy": ("bool",),
+            "payback": ("int", 600, 86400), "keep": ("int", 2000, 10_000_000), "usePouch": ("bool",),
+            "base": ("bool",), "eggs": ("bool",), "enchAbove": ("int", 0, 10_000_000), "enchMax": ("int", 0, 100),
+            "fuse": ("bool",), "autoCharms": ("bool",)}
+RESERVE, MAX_SHARE = 2000, 0.30
+NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
+
+
+def field_arg(words):
+    name = " ".join(words)
+    for f in FIELDS:
+        if f.lower() == name.lower():
+            return f
+    raise ValueError("champ inconnu")
+
+
+def parse_value(opt, raw):
+    """Valeur validée pour dvm_set (lève ValueError sinon)."""
+    spec = SET_SPEC.get(opt)
+    if spec is None:
+        raise ValueError("option interdite")
+    kind = spec[0]
+    if kind == "field":
+        return field_arg(raw)
+    if len(raw) != 1:
+        raise ValueError("une seule valeur")
+    v = raw[0]
+    if kind == "ident":
+        if not IDENT.match(v):
+            raise ValueError("identifiant invalide")
+        return v
+    if kind == "bool":
+        if v.lower() not in ("true", "false", "1", "0", "on", "off"):
+            raise ValueError("booléen invalide")
+        return v.lower() in ("true", "1", "on")
+    num = float(v) if kind == "float" else int(v)
+    if not spec[1] <= num <= spec[2]:
+        raise ValueError("hors bornes")
+    return num
+
+
+def build(op, args):
+    """Commande dvm_* -> expression JavaScript fixe (arguments validés et encodés en JSON). ValueError si refusée."""
+    J = json.dumps
+    if op == "dvm_stop" and not args:
+        return "window.DVM && window.DVM.stop(), 'ok'"
+    if op == "dvm_status" and not args:
+        return "window.DVM ? window.DVM.status() : 'NODVM'"
+    if op == "dvm_upgrade" and not args:
+        return "window.DVM && window.DVM.upgrade(), 'ok'"
+    if op == "dvm_set" and len(args) >= 2:
+        opt, val = args[0], parse_value(args[0], args[1:])
+        return f"(window.DVM[{J(opt)}] = {J(val)}, 'ok')"
+    if op == "dvm_craft" and len(args) == 2 and IDENT.match(args[0]) and args[1].isdigit() and 1 <= int(args[1]) <= 100:
+        return f"(window.DVM.craft = {{[{J(args[0])}]: {int(args[1])}}}, window.DVM.total = false, window.DVM.craftDone = {{}}, JSON.stringify(window.DVM.plan()))"
+    if op == "dvm_fortool" and 1 <= len(args) <= 5 and all(IDENT.match(a) for a in args):
+        return f"JSON.stringify(window.DVM.forTool(...{J(args)}))"
+    if op == "dvm_optimize" and len(args) == 1 and IDENT.match(args[0]):
+        return f"JSON.stringify(window.DVM.optimize({J(args[0])}))"
+    raise ValueError("commande dvm refusée")
+
+
+class CDP:
+    def __init__(self, port=9222):
+        self.port = port
+
+    def eval(self, expr, timeout=20):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/json/list", timeout=3) as r:
+            pages = json.load(r)
+        page = next((p for p in pages if p.get("type") == "page" and "deepvale" in p.get("url", "")), None)
+        if page is None:
+            raise RuntimeError("page du jeu introuvable")
+        ws = websocket.create_connection(page["webSocketDebuggerUrl"], timeout=timeout, suppress_origin=True)
+        try:
+            ws.send(json.dumps({"id": 1, "method": "Runtime.evaluate",
+                                "params": {"expression": expr, "returnByValue": True}}))
+            while True:
+                m = json.loads(ws.recv())
+                if m.get("id") == 1:
+                    break
+        finally:
+            ws.close()
+        res = m.get("result", {})
+        if "exceptionDetails" in res:
+            raise RuntimeError("exception JS : " + str(res["exceptionDetails"].get("text", ""))[:120])
+        return res.get("result", {}).get("value")
+
+
+class Supervisor:
+    def __init__(self, bridge, event, log, cdp=None):
+        self.bridge, self.event, self.log = bridge, event, log
+        self.cdp = cdp or CDP()
+        self.flag = os.path.join(bridge, "dvm_active.json")
+        self.active, self.field = False, None
+        self.status = None
+        self.t_status = 0
+        self.t_progress = time.time()
+        self.prog_key = None
+        self.no_mine_since = None
+        self.reinjected_t = 0
+        self.shop_seen = {}
+        self.t_learned = time.time()
+        try:
+            d = json.load(open(self.flag))
+            self.active, self.field = bool(d.get("active")), d.get("field")
+        except (OSError, ValueError):
+            pass
+
+    def _save(self):
+        tmp = self.flag + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump({"active": self.active, "field": self.field, "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
+        os.replace(tmp, self.flag)
+
+    def inject(self):
+        src = open(JS_PATH, encoding="utf-8").read()
+        r = self.cdp.eval(src + "\n;typeof window.DVM === 'object' && typeof window.DVM.status === 'function' ? 'ok' : 'non'")
+        if r != "ok":
+            raise RuntimeError("injection sans effet")
+        self.log("DVM injecté depuis guard/dvm/dvm.js")
+
+    def start(self, field):
+        if self.cdp.eval("typeof window.__mine") != "object":
+            raise RuntimeError("window.__mine absent")
+        if self.cdp.eval("typeof window.DVM === 'object' && typeof window.DVM.status") != "function":
+            self.inject()
+        J = json.dumps
+        self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
+                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.start(), 'ok')")
+        self.load_learned(field)
+        self.active, self.field = True, field
+        self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
+        self._save()
+        self.event("DVM_START", field=field)
+
+    def stop(self, reason="dvm_stop"):
+        self.save_learned()
+        try:
+            self.cdp.eval("window.DVM && window.DVM.stop(), 'ok'")
+        except Exception as e:  # page absente : rien à arrêter
+            self.log(f"dvm_stop : {e}")
+        was = self.active
+        self.active = False
+        self._save()
+        if was:
+            self.event("DVM_STOP", reason=reason)
+
+    def fail(self, why):
+        tail = (self.status or {}).get("log", [])[-5:]
+        self.stop(reason="échec")
+        self.event("DVM_FAIL", why=why, log=tail)
+        self.log(f"DVM_FAIL : {why}")
+
+    def command(self, op, args):
+        if op == "dvm_start":
+            self.start(field_arg(args) if args else (self.field or "Amethyst Isle"))
+            return "ok"
+        if op == "dvm_stop" and not args:
+            self.stop()
+            return "ok"
+        expr = build(op, args)
+        if op == "dvm_set" and args[0] == "field":
+            self.field = parse_value("field", args[1:])
+            self._save()
+        r = self.cdp.eval(expr)
+        if op == "dvm_status":
+            self.t_status = 0
+        self.event("DVM_CMD", op=op, result=str(r)[:300])
+        return r
+
+    def poll(self):
+        """Relevé (toutes les 10 s quand DVM est actif). Renvoie le statut (dict) ou None."""
+        now = time.time()
+        if now - self.t_status < 10:
+            return self.status
+        self.t_status = now
+        try:
+            r = self.cdp.eval("typeof window.__mine !== 'object' ? 'NOMINE' : "
+                              "(window.DVM && window.DVM.status ? window.DVM.status() : 'NODVM')")
+        except Exception as e:
+            r = "ERR " + str(e)[:80]
+        if r == "NOMINE" or (isinstance(r, str) and r.startswith("ERR")):
+            self.no_mine_since = self.no_mine_since or now
+            if self.active and now - self.no_mine_since > NO_MINE_GRACE_S:
+                self.fail("window.__mine absent (" + r[:60] + ")")
+            return None
+        self.no_mine_since = None
+        if r == "NODVM":
+            # Page rechargée (reconnexion) : DVM a disparu. On le remet une fois par 10 min, sinon échec.
+            if self.active:
+                if now - self.reinjected_t > 600:
+                    self.reinjected_t = now
+                    try:
+                        self.start(self.field or "Amethyst Isle")
+                        self.event("DVM_REINJECT")
+                    except Exception as e:
+                        self.fail(f"réinjection : {e}")
+                else:
+                    self.fail("DVM disparu deux fois en 10 min")
+            return None
+        try:
+            st = json.loads(r)
+        except (TypeError, ValueError):
+            return None
+        self.status = st
+        tmp = os.path.join(self.bridge, "dvm.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(st, f, ensure_ascii=False)
+        os.replace(tmp, os.path.join(self.bridge, "dvm.json"))
+        if self.active:
+            key = (st.get("sold"), st.get("trips"), st.get("bag"))
+            if key != self.prog_key:
+                self.prog_key, self.t_progress = key, now
+            elif now - self.t_progress > NO_GAIN_S:
+                self.fail("aucun gain depuis 5 min")
+            elif not st.get("on"):
+                self.fail("DVM s'est arrêté seul : " + " | ".join(st.get("log", [])[-2:])[:200])
+        if now - self.t_learned > 600:
+            self.save_learned()
+        self.shop_check(st)
+        return st
+
+    # ------------------------------------------------------------ mémoire (bridge/dvm_learned.json)
+    def _learned_path(self):
+        return os.path.join(self.bridge, "dvm_learned.json")
+
+    def save_learned(self):
+        """Fusionne ce que DVM a mesuré dans dvm_learned.json : recharges, et par champ (outil, sac) les mesures."""
+        self.t_learned = time.time()
+        try:
+            raw = self.cdp.eval("window.DVM && window.DVM.learnedExport ? window.DVM.learnedExport() : ''")
+            cur = json.loads(raw) if raw else None
+        except Exception as e:
+            self.log(f"dvm_learned : lecture impossible ({e})")
+            return
+        if not cur or not cur.get("field"):
+            return
+        try:
+            data = json.load(open(self._learned_path(), encoding="utf-8"))
+        except (OSError, ValueError):
+            data = {}
+        data.setdefault("cds", {}).update({k: v for k, v in (cur.get("cds") or {}).items() if isinstance(v, (int, float))})
+        key = f"{cur['field']}|tool{cur.get('tool')}|bag{cur.get('bagCap')}"
+        m = cur.get("m") or {}
+        rate = (m.get("mineN") or 0) / max(1.0, m.get("mineT") or 0)
+        data.setdefault("fields", {})[key] = {
+            "field": cur["field"], "tool": cur.get("tool"), "bagCap": cur.get("bagCap"), "sellLv": cur.get("sellLv"),
+            "m": m, "crystals_per_s": round(rate, 2), "coins_per_crystal": m.get("perC"),
+            "trip_s": round((m.get("over") or 0) / m["overN"], 1) if m.get("overN") else None,
+            "got": cur.get("got"), "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}
+        tmp = self._learned_path() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self._learned_path())
+
+    def load_learned(self, field):
+        """Réinjecte les mesures (données numériques seulement, bornées côté JS) pour ne pas repartir de zéro."""
+        try:
+            data = json.load(open(self._learned_path(), encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        cds = {k: float(v) for k, v in (data.get("cds") or {}).items()
+               if re.match(r"^[a-z]{2,12}$", str(k)) and isinstance(v, (int, float))}
+        try:
+            tool = self.cdp.eval("window.__mine.state.tool")
+            cap = self.cdp.eval("window.__mine.bagCap()")
+        except Exception:
+            tool = cap = None
+        f = (data.get("fields") or {}).get(f"{field}|tool{tool}|bag{cap}") or {}
+        mm = {k: float(v) for k, v in (f.get("m") or {}).items()
+              if k in ("mineT", "mineN", "over", "overN", "perC") and isinstance(v, (int, float))}
+        payload = {"cds": cds, "field": field, "tool": tool, "bagCap": cap, "m": mm}
+        try:
+            r = self.cdp.eval(f"window.DVM.learnedImport({json.dumps(payload)})")
+            self.log(f"dvm_learned réinjecté : {str(r)[:160]}")
+        except Exception as e:
+            self.log(f"dvm_learned : réinjection impossible ({e})")
+
+    # ------------------------------------------------------------ achats
+    def shop_check(self, st):
+        try:
+            targets = json.load(open(os.path.join(HERE, "shop_targets.json"), encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        coins, mats = st.get("coins") or 0, st.get("mats") or {}
+        now = time.time()
+        for t in targets:
+            if t.get("status") != "à acheter":
+                continue
+            cost = t.get("coins", 0)
+            if coins - cost < RESERVE or cost > MAX_SHARE * coins:
+                continue
+            if any((mats.get(k) or 0) < n for k, n in (t.get("items") or {}).items()):
+                continue
+            if now - self.shop_seen.get(t["id"], 0) < 3600:
+                continue
+            self.shop_seen[t["id"]] = now
+            self.event("SHOP_CHECK", id=t["id"], name=t.get("name"), coins=cost, items=t.get("items"),
+                       where=t.get("where"), money=coins)
+
+    def progress(self):
+        """Contenu de progress.json (format COORDINATION.md) depuis les données exactes."""
+        st = self.status or {}
+        qs = st.get("quests") or []
+        q = None
+        for x in qs:
+            goals, p = x.get("goals") or [], x.get("p") or []
+            if goals and p:
+                q = {"name": str(x.get("title") or "")[:40], "giver": str(x.get("npc") or "")[:40],
+                     "done": sum(min(int(v or 0), int(g.get("n", 0))) for v, g in zip(p, goals)),
+                     "goal": sum(int(g.get("n", 0)) for g in goals)}
+                break
+        return {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "quest": q, "skills": ["SLASH"], "last_skill": "SLASH",
+                "quests_all": [{"npc": x.get("npc"), "title": x.get("title"), "p": x.get("p"),
+                                "goals": [g.get("n") for g in (x.get("goals") or [])]} for x in qs]}

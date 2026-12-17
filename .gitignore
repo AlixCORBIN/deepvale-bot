@@ -34,3 +34,7 @@ EXPLORATION.md
 # Personnalité de l'agent de chat : hors dépôt, jamais versionnée (modèle : chat/PERSONA.example.md)
 PERSONA.md
 DECOUVERTES.md
+
+# Code tiers (macro DVM) : jamais versionné
+ref/
+guard/dvm/
