@@ -139,7 +139,8 @@ class Bot:
         self._netstate_t = 0
         if CFG.get("cdp_port"):
             # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
-            self.netstate = netwatch.NetState()
+            self.netstate = netwatch.NetState(os.path.join(BRIDGE, "net_hello.json"),
+                                              os.path.join(BRIDGE, "net_mats.jsonl"))
             self.net = netwatch.NetWatch(
                 CFG["cdp_port"], lambda ev: event("CHAT", **ev), log,
                 sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None,

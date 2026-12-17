@@ -166,9 +166,17 @@ class NetState:
     """État du monde tiré des trames reçues (données du jeu, jamais des ordres).
     Unités : n[0], n[1], n[2] de `st` = x, hauteur, z ; les tuiles sont « x,z » (entiers)."""
 
-    def __init__(self):
+    def __init__(self, path=None, mats_log=None):
+        self.path, self.mats_log = path, mats_log        # id du joueur gardé entre deux reload du bot
         self.you = None
         self.room = None
+        try:
+            with open(path, encoding="utf-8") as f:
+                d = json.load(f)
+            self.you, self.room = d.get("you"), d.get("room")
+        except (OSError, ValueError, TypeError):
+            pass
+        self.own = {"drops": {}, "pickups": 0}            # objets tombés pour nous / ramassés par nous
         self.players = {}         # id -> {name, color, pos, tool, gear, t}
         self.mats = {}            # nid -> {id, k, by, at}
         self.mats_taken = {}      # joueur -> nombre de ramassages vus
@@ -194,6 +202,12 @@ class NetState:
         with self.lock:
             if t == "hello":
                 self.you, self.room = m.get("you"), m.get("room")
+                if self.path:
+                    try:
+                        with open(self.path, "w", encoding="utf-8") as f:
+                            json.dump({"you": self.you, "room": self.room}, f)
+                    except OSError:
+                        pass
                 self.players = {}
                 for p in m.get("players") or []:
                     self.players[p.get("id")] = {"name": p.get("name"), "color": p.get("color")}
@@ -208,15 +222,32 @@ class NetState:
                 self.players.pop(m.get("id"), None)
             elif t == "mat+" and "nid" in m:
                 self.mats[m["nid"]] = {k: m.get(k) for k in ("id", "k", "by", "at")}
+                if m.get("by") == self.you and self.you is not None:
+                    self.own["drops"][m.get("id")] = self.own["drops"].get(m.get("id"), 0) + 1
+                    self._mlog("drop", m)
             elif t == "mat-":
-                self.mats.pop(m.get("nid"), None)
+                gone = self.mats.pop(m.get("nid"), None)
                 by = m.get("by")
                 self.mats_taken[by] = self.mats_taken.get(by, 0) + 1
+                if gone and (gone.get("by") == self.you or by == self.you) and self.you is not None:
+                    if by == self.you:
+                        self.own["pickups"] += 1
+                    self._mlog("pickup", dict(gone, nid=m.get("nid"), taker=by))
             elif t == "tiles":
                 self.tiles_seen += 1
             elif t == "ev":
                 e = m.get("e") or {}
                 self.events = (self.events + [[time.strftime("%H:%M:%S"), m.get("id"), e.get("k"), e.get("id")]])[-30:]
+
+    def _mlog(self, kind, m):
+        if not self.mats_log:
+            return
+        try:
+            with open(self.mats_log, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind,
+                                    "id": m.get("id"), "k": m.get("k"), "taker": m.get("taker")}) + "\n")
+        except OSError:
+            pass
 
     def snapshot(self):
         with self.lock:
@@ -225,7 +256,7 @@ class NetState:
             for x in self.mats.values():
                 mats[x["id"]] = mats.get(x["id"], 0) + 1
             return {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "you": self.you, "room": self.room,
-                    "me": me, "self_st": self.self_st,
+                    "me": me, "self_st": self.self_st, "own": self.own,
                     "players": {str(k): v for k, v in self.players.items() if k != self.you},
                     "ground_mats": mats, "ground_list": list(self.mats.values())[:60],
                     "mats_taken_by": {str(k): v for k, v in self.mats_taken.items()},
