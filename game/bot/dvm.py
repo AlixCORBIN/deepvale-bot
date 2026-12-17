@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-12"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-13"   # doit égaler D.version dans guard/dvm/dvm.js
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -213,15 +213,18 @@ class Supervisor:
         self.ensure()
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
-                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.start(), 'ok')")
-        for k, v in list(self.settings.items()):
+                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, 'ok')")
+        for k, v in list(self.settings.items()):      # nos réglages d'abord (ils gagnent sur ceux du navigateur)
             try:
                 self.cdp.eval(build("dvm_set", [k] + v))
             except ValueError:
                 self.settings.pop(k, None)
         self.load_learned(field)
         if self.money and not self.money_hold:
-            self.cdp.eval("(window.DVM.money(true), 'ok')")     # le mode argent choisit son champ et son équipement
+            # le mode argent choisit champ et équipement AVANT le départ (sinon le champ change en plein trajet)
+            self.cdp.eval("(window.DVM.money(true), window.DVM.on || window.DVM.start(), 'ok')")
+        else:
+            self.cdp.eval("(window.DVM.start(), 'ok')")
         self.drops_seen = 0
         self.active, self.field = True, field
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
