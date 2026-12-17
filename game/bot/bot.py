@@ -579,6 +579,12 @@ class Bot:
                 event("QUEST_START", field=a[0], n=int(a[1]), color=self.quest["color"])
                 self.unpause()
                 self.set_state("IDLE")
+            elif op == "route" and len(a) == 1 and a[0] in quests.FIELDS:
+                # Trajet seul vers un champ, puis pause : pour agir ensuite pas à pas (porte, PNJ, exploration).
+                self.unpause()
+                ok, why = quests.ROUTES[a[0]](self)
+                event("ROUTE", field=a[0], ok=ok, why=why)
+                self.pause(f"route {a[0]} terminée")
             elif op == "talk" and len(a) == 1 and a[0] in ("flint", "bram"):
                 self.talk_npc(a[0])
             elif op == "quest_stop" and not a:
