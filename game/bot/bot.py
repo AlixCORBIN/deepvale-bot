@@ -604,6 +604,8 @@ class Bot:
         except Exception as e:
             event("CMD_INVALID", line=line[:60], reason=type(e).__name__)
 
+    CFG_WORLD_MAP = tuple(CFG["world_map_icon"])
+
     def talk_npc(self, npc):
         """Va parler à un PNJ (rendre une quête, en prendre une) : E plusieurs fois, captures, gain mesuré.
         Flint : au point d'apparition, trajet TO_FLINT (mesuré le 2026-12-16)."""

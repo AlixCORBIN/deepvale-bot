@@ -178,6 +178,7 @@ class NetState:
             pass
         self.own = {"drops": {}, "pickups": 0}            # objets tombés pour nous / ramassés par nous
         self.snap_wanted = None                            # capture demandée au fil principal du bot
+        self.mat_ids = {}                                  # « objet:nous|autre|monde » -> nombre de mat+ vus
         self.players = {}         # id -> {name, color, pos, tool, gear, t}
         self.mats = {}            # nid -> {id, k, by, at}
         self.mats_taken = {}      # joueur -> nombre de ramassages vus
@@ -223,6 +224,8 @@ class NetState:
                 self.players.pop(m.get("id"), None)
             elif t == "mat+" and "nid" in m:
                 self.mats[m["nid"]] = {k: m.get(k) for k in ("id", "k", "by", "at")}
+                key = f"{m.get('id')}:{'nous' if m.get('by') == self.you else 'autre' if m.get('by') is not None else 'monde'}"
+                self.mat_ids[key] = self.mat_ids.get(key, 0) + 1
                 if m.get("by") == self.you and self.you is not None:
                     self.own["drops"][m.get("id")] = self.own["drops"].get(m.get("id"), 0) + 1
                     self._mlog("drop", m)
@@ -258,7 +261,7 @@ class NetState:
             for x in self.mats.values():
                 mats[x["id"]] = mats.get(x["id"], 0) + 1
             return {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "you": self.you, "room": self.room,
-                    "me": me, "self_st": self.self_st, "own": self.own,
+                    "me": me, "self_st": self.self_st, "own": self.own, "mat_ids": dict(self.mat_ids),
                     "players": {str(k): v for k, v in self.players.items() if k != self.you},
                     "ground_mats": mats, "ground_list": list(self.mats.values())[:60],
                     "mats_taken_by": {str(k): v for k, v in self.mats_taken.items()},

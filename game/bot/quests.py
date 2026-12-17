@@ -12,7 +12,7 @@ import input as inp
 import nav
 import vision as v
 
-FIELDS = ("quartz", "emerald", "prism")
+FIELDS = ("quartz", "emerald", "prism", "hotspring")
 TO_FLINT = ((67, -159), (-60, -150), (-300, 0), (-400, -100))
 
 
@@ -123,4 +123,28 @@ def route_prism(b):
     return ok, None if ok else "plateau du Prism : champ non trouvé"
 
 
-ROUTES = {"quartz": route_quartz, "emerald": route_emerald, "prism": route_prism}
+# The Maple Highlands (ouverte le 2026-12-17 02:27, 2.500 pièces). Arrivée par la carte : plateau du torii, au-dessus
+# de la cabane de Goro. Champ des Hot Spring Rocks (améthyste + quartz, entouré de tas de sable) à l'est-nord-est.
+HIGHLANDS_TILE = (640, 505)
+TO_HOTSPRING = ((200, -40), (170, -60), (150, -40), (180, -40), (150, -120), (120, -60))
+
+
+def go_highlands(b, why="highlands"):
+    x, y = b.CFG_WORLD_MAP
+    inp.click(x, y)
+    time.sleep(1.3)
+    inp.click(*HIGHLANDS_TILE)
+    time.sleep(3)
+    b.ensure_zoom()
+
+
+def route_hotspring(b):
+    go_highlands(b)
+    for dx, dy in TO_HOTSPRING:
+        nav.goto(dx, dy, log=_q)
+    ok = enter_field(b, "any")
+    go_deep(b, "any")
+    return ok, None if ok else "Hot Spring Rocks : champ non trouvé"
+
+
+ROUTES = {"quartz": route_quartz, "emerald": route_emerald, "prism": route_prism, "hotspring": route_hotspring}
