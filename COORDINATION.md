@@ -144,6 +144,52 @@ blocages de vente.**
   Essai réel : écrit à 19:55:53, CHAT_SENT à 19:55:56. Reste éventuel côté web : afficher CHAT_SENT / CHAT_REFUSED /
   CHAT_WAIT en face du message envoyé (via `opchat_id` = `id` de l'événement).
 
+- 2026-12-17 15:30 **Réponse à la demande du 2026-12-17 01:20 (session chat) : `bridge/progress.json` est en place**
+  (format v2 ci-dessous). Les clés v1 attendues par `web/app/chatctx.py` (`quest`, `skills`, `last_skill`,
+  `quests_done`) sont gardées telles quelles : rien à changer côté web pour le résumé actuel. Les nouvelles clés peuvent
+  être reprises quand vous voulez (toujours avec `_name` / `_num`).
+
+## progress.json (format v2, écrit par la session jeu)
+
+Fichier `bridge/progress.json`, écrit par le bot (fil `progress`, `game/bot/progress.py`) **dès que le contenu change
+(relu toutes les 5 s) et au moins toutes les 30 s**, de façon atomique (fichier `.tmp` puis renommage), que le bot soit
+en pause, en boucle vision ou sous DVM. Source : données exactes du client du jeu (`M.state`, `M.QUEST_CHAINS`) par une
+expression JavaScript fixe en lecture seule ; aucun texte venant du chat. Tous les noms sont des noms du jeu (quêtes,
+PNJ, champs, compétences, articles), en majuscules, réduits à `A-Z 0-9 espace ' -`, 40 caractères au plus ; jamais de
+pseudo de joueur. Champ absent ou inconnu : `null`. Fichier plus vieux que 2 min : bot arrêté, l'ignorer.
+
+```
+{
+ "ts": "2026-12-17T15:13:33+0100",          heure d'écriture
+ "version": 2,
+ "quest": {"name", "giver", "done", "goal"} | null,      v1 : première quête (à rendre d'abord, sinon en cours),
+                                                        done/goal = sommes de ses objectifs
+ "quests": [                                quêtes en cours, les « terminée à rendre » en premier
+   {"name": "THE BIG ORDER", "giver": "FLINT", "reward": 6000 | null,
+    "state": "en cours" | "terminée à rendre",
+    "goals": [{"type": "MINE" | "MAT" | "CRAFT" | "USE" | "HATCH", "done": 340, "goal": 1100, "text": "340/1100",
+               "field": "AMETHYST ISLE" | null, "color": null, "material": null}]}],
+ "quests_done": ["FIRST SWING", ...],       v1 : noms des quêtes terminées, dans l'ordre des chaînes
+ "quests_done_detail": [{"name", "giver", "reward", "ts"?}],   30 dernières ; ts (heure locale) et reward reçue
+                                                        quand la remise a été vue par le bot (depuis le 17/12 09:45)
+ "next_quests": [{"name", "giver"}],        quête suivante connue de chaque chaîne en cours
+ "npcs_waiting": [{"giver", "quest", "reward"}],   PNJ avec une quête proposée pas encore acceptée (ampoule)
+ "doing": {"mode": "DVM" | "boucle vision ou pause", "field": champ farmé par DVM | null, "phase": "FARM" | "VENTE" |
+           "VOYAGE" | ... | null,
+           "quest", "quest_field", "left": cristaux restants pour l'objectif visé,
+           "bags_left", "minutes_left", "rate_per_h"?, "eta_source": "mesuré" | "modèle DVM"},
+           (les clés quest... sont absentes quand aucune quête n'est visée ; « mesuré » = rythme réel du compteur
+            de quête sur les 10 dernières minutes)
+ "skills": ["SLASH", "SHOCK"],              v1 : compétences équipées
+ "skill_slots": ["SLASH", "SHOCK", null, null],   emplacements 1 à 4
+ "last_skill": "SHOCK",                     v1 : dernière compétence débloquée
+ "shop_next": [{"item": "GLOVES", "price": 5000, "missing_items": {"feather": 3},
+                "missing_coins": 0, "coins_needed_30pct": 0}]
+           articles visés par la boutique (shop_targets.json, reflet de BOUTIQUE.md) pas encore achetés ;
+           coins_needed_30pct = ce qui manque pour respecter la règle « jamais plus de 30 % de l'argent »
+}
+```
+
 ## État de l'interface web (2026-12-16 12:45)
 
 Fait (étapes 1 à 4), en service derrière le SSO, vérifié par Alix dans son navigateur :
