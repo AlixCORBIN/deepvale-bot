@@ -126,7 +126,9 @@ def route_prism(b):
 # The Maple Highlands (ouverte le 2026-12-17 02:27, 2.500 pièces). Arrivée par la carte : plateau du torii, au-dessus
 # de la cabane de Goro. Champ des Hot Spring Rocks (améthyste + quartz, entouré de tas de sable) à l'est-nord-est.
 HIGHLANDS_TILE = (640, 505)
-TO_HOTSPRING = ((200, -40), (170, -60), (150, -40), (180, -40), (150, -120), (120, -60))
+# Mesuré à la main le 2026-12-17 : d'abord à droite du torii (sinon on se coince dans le bosquet), puis l'escalier.
+TO_HOTSPRING = ((160, 20), (160, 20), (200, -40), (170, -60), (150, -40), (180, -40), (150, -120), (120, -60),
+                (50, -50), (40, -80), (150, -60))
 
 
 def go_highlands(b, why="highlands"):
@@ -146,5 +148,7 @@ def route_hotspring(b):
     go_deep(b, "any")
     return ok, None if ok else "Hot Spring Rocks : champ non trouvé"
 
+
+ROUTE_TIMEOUT = {"hotspring": 600}     # téléportation + 11 pas souvent contournés : 240 s ne suffisent pas
 
 ROUTES = {"quartz": route_quartz, "emerald": route_emerald, "prism": route_prism, "hotspring": route_hotspring}

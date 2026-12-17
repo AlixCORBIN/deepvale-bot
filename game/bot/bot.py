@@ -285,7 +285,7 @@ class Bot:
         if t - self._last_abort_check < 2:
             return None
         self._last_abort_check = t
-        if self.state in ("GO_FIELD", "GO_SELL") and t - self.state_t0 > CFG["route_timeout_s"]:
+        if self.state in ("GO_FIELD", "GO_SELL") and t - self.state_t0 > (self.route_timeout_s or CFG["route_timeout_s"]):
             return "délai du trajet dépassé"
         img = self.grab()
         if not self.in_game(img):
@@ -440,7 +440,17 @@ class Bot:
         t1 = time.time()
         if step is None and not self.paused:
             self.set_state("GO_FIELD")
-            ok, why = quests.ROUTES[field](self)
+            self.route_timeout_s = quests.ROUTE_TIMEOUT.get(field)
+            try:
+                ok, why = quests.ROUTES[field](self)
+            except nav.Aborted as e:
+                # Délai dépassé ou plus en jeu : c'est un échec de la quête (avant, la boucle principale
+                # l'attrapait et le trajet recommençait sans fin, sans QUEST_FAIL).
+                if self.paused or str(e) == "STOP":
+                    raise
+                ok, why = False, str(e)
+            finally:
+                self.route_timeout_s = None
             if not ok:
                 step = "trajet"
         t2 = time.time()
@@ -582,8 +592,9 @@ class Bot:
             elif op == "route" and len(a) == 1 and a[0] in quests.FIELDS:
                 # Trajet seul vers un champ, puis pause : pour agir ensuite pas à pas (porte, PNJ, exploration).
                 self.unpause()
+                t0 = time.time()
                 ok, why = quests.ROUTES[a[0]](self)
-                event("ROUTE", field=a[0], ok=ok, why=why)
+                event("ROUTE", field=a[0], ok=ok, why=why, route_s=round(time.time() - t0))
                 self.pause(f"route {a[0]} terminée")
             elif op == "talk" and len(a) == 1 and a[0] in ("flint", "bram"):
                 self.talk_npc(a[0])
@@ -605,6 +616,7 @@ class Bot:
             event("CMD_INVALID", line=line[:60], reason=type(e).__name__)
 
     CFG_WORLD_MAP = tuple(CFG["world_map_icon"])
+    route_timeout_s = None          # délai propre à un trajet de quête (quests.ROUTE_TIMEOUT), sinon config
 
     def talk_npc(self, npc):
         """Va parler à un PNJ (rendre une quête, en prendre une) : E plusieurs fois, captures, gain mesuré.
