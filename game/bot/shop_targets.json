@@ -1,10 +1,95 @@
 [
- {"id": "boots", "name": "OLD LEATHER BOOTS", "coins": 450, "items": {"wood": 5, "berry": 8}, "where": "WORKSHOP, présentoir des tenues (local 2.85,-0.9)", "gain": "minerai +20 %, vitesse +10 %", "status": "à acheter"},
- {"id": "body", "name": "JACKET", "coins": 2800, "items": {"leaf": 15, "berry": 15, "clay": 5}, "where": "WORKSHOP, tenues (local 2.85,2.1)", "gain": "minerai +15 %, sac +50", "status": "à acheter"},
- {"id": "hands", "name": "GLOVES", "coins": 5000, "items": {"wood": 10, "feather": 25, "twine": 2}, "where": "WORKSHOP, tenues (local 2.85,3.6)", "gain": "cadence +10 %, crit +2,5 %", "status": "à acheter"},
- {"id": "bucket", "name": "BUCKET", "coins": 7000, "items": {"wood": 20, "clay": 10, "plank": 2}, "where": "WORKSHOP, sacs (local 3.6,-3)", "gain": "sac 800", "status": "à acheter"},
- {"id": "stonePick", "name": "STONE PICKAXE", "coins": 11000, "items": {"wood": 25, "clay": 15, "plank": 3}, "where": "WORKSHOP, outils (local -3,-0.65)", "gain": "5 cases/s au lieu de 2,5", "status": "à acheter"},
- {"id": "hammer", "name": "HAMMER", "coins": 1500, "items": {"wood": 10, "clay": 5}, "status": "acheté"},
- {"id": "head", "name": "CAP", "coins": 250, "items": {"feather": 10}, "status": "acheté"},
- {"id": "pouch", "name": "CANVAS POUCH", "coins": 1000, "items": {"wood": 8, "leaf": 12}, "status": "acheté"}
+ {
+  "id": "boots",
+  "name": "OLD LEATHER BOOTS",
+  "coins": 450,
+  "items": {
+   "wood": 5,
+   "berry": 8
+  },
+  "where": "WORKSHOP, présentoir des tenues (local 2.85,-0.9)",
+  "gain": "minerai +20 %, vitesse +10 %",
+  "status": "acheté"
+ },
+ {
+  "id": "body",
+  "name": "JACKET",
+  "coins": 2800,
+  "items": {
+   "leaf": 15,
+   "berry": 15,
+   "clay": 5
+  },
+  "where": "WORKSHOP, tenues (local 2.85,2.1)",
+  "gain": "minerai +15 %, sac +50",
+  "status": "acheté"
+ },
+ {
+  "id": "hands",
+  "name": "GLOVES",
+  "coins": 5000,
+  "items": {
+   "wood": 10,
+   "feather": 25,
+   "twine": 2
+  },
+  "where": "WORKSHOP, tenues (local 2.85,3.6)",
+  "gain": "cadence +10 %, crit +2,5 %",
+  "status": "à acheter"
+ },
+ {
+  "id": "bucket",
+  "name": "BUCKET",
+  "coins": 7000,
+  "items": {
+   "wood": 20,
+   "clay": 10,
+   "plank": 2
+  },
+  "where": "WORKSHOP, sacs (local 3.6,-3)",
+  "gain": "sac 800",
+  "status": "à acheter"
+ },
+ {
+  "id": "stonePick",
+  "name": "STONE PICKAXE",
+  "coins": 11000,
+  "items": {
+   "wood": 25,
+   "clay": 15,
+   "plank": 3
+  },
+  "where": "WORKSHOP, outils (local -3,-0.65)",
+  "gain": "5 cases/s au lieu de 2,5",
+  "status": "à acheter"
+ },
+ {
+  "id": "hammer",
+  "name": "HAMMER",
+  "coins": 1500,
+  "items": {
+   "wood": 10,
+   "clay": 5
+  },
+  "status": "acheté"
+ },
+ {
+  "id": "head",
+  "name": "CAP",
+  "coins": 250,
+  "items": {
+   "feather": 10
+  },
+  "status": "acheté"
+ },
+ {
+  "id": "pouch",
+  "name": "CANVAS POUCH",
+  "coins": 1000,
+  "items": {
+   "wood": 8,
+   "leaf": 12
+  },
+  "status": "acheté"
+ }
 ]
