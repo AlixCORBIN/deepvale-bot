@@ -597,7 +597,15 @@ class Bot:
                 event("ROUTE", field=a[0], ok=ok, why=why, route_s=round(time.time() - t0))
                 self.pause(f"route {a[0]} terminée")
             elif op == "talk" and len(a) == 1 and a[0] in ("flint", "bram"):
-                self.talk_npc(a[0])
+                # Comme « route » : sortir de la pause pendant le trajet (sinon nav s'interrompt tout de suite), puis
+                # reprendre la pause si on y était (02:14 OK bot actif ; 05:11 « Aborted » bot en pause).
+                was_paused = self.paused
+                self.unpause()
+                try:
+                    self.talk_npc(a[0])
+                finally:
+                    if was_paused:
+                        self.pause(f"talk {a[0]} terminé")
             elif op == "quest_stop" and not a:
                 if self.quest:
                     event("QUEST_ABORT", reason="quest_stop", **{k: self.quest[k] for k in ("field", "n", "done")})
