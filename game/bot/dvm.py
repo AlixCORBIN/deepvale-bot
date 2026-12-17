@@ -222,13 +222,16 @@ class Supervisor:
         if not isinstance(item, str) or not IDENT.match(item):
             raise ValueError("identifiant invalide")
         J = json.dumps
+        was, field = self.active, self.field       # avant ensure() : une réinjection arrête l'ancienne boucle
         self.ensure()
         why = self.cdp.eval(f"(window.DVM.scouting = {J(scout)}, (r => (window.DVM.scouting = false, r))"
                             f"(window.DVM.buyCheck({J(item)})))")
         if why:
             self.event("BUY_FAIL", id=item, why=str(why)[:160])
+            if was and self.cdp.eval("!!(window.DVM && window.DVM.on)") is not True:
+                self.active = False
+                self.start(field or FALLBACK_FIELD)
             return f"refusé : {why}"
-        was, field = self.active, self.field
         if was:
             self.cdp.eval("(window.DVM.stop(), 'ok')")
             for _ in range(90):

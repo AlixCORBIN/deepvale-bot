@@ -184,3 +184,12 @@ def test_buy_echec_et_id_invalide():
     assert sup.command("dvm_buy", ["basket"]).startswith("échec") and evs[-1][0] == "BUY_FAIL"
     with pytest.raises(ValueError):
         sup.command("dvm_buy", ["x'); alert(1)//"])
+
+
+def test_buy_refus_relance_dvm_arrete():
+    sup, evs = _buy_sup(["réserve de 2000 pièces", False])
+    sup.active, sup.field = True, "Quartz Ring"
+    started = []
+    sup.start = lambda f: started.append(f)
+    sup.command("dvm_buy", ["basket"])
+    assert started == ["Quartz Ring"]
