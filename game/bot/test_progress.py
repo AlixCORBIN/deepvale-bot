@@ -49,9 +49,15 @@ def test_nouvelle_competence():
 
 def test_eta_mesuree():
     w = progress.ProgressWriter.__new__(progress.ProgressWriter)
-    d = {"quest": "Q", "quest_field": "F", "left": 1000, "minutes_left": 1.0}
+    d = {"quest": "Q", "quest_field": "F", "quest_field_farmed": True, "left": 1000, "minutes_left": 1.0}
     w.measured_eta(d, 0)
     assert d["eta_source"] == "modèle DVM"
-    d = {"quest": "Q", "quest_field": "F", "left": 700, "minutes_left": 1.0}
+    d = {"quest": "Q", "quest_field": "F", "quest_field_farmed": True, "left": 700, "minutes_left": 1.0}
     w.measured_eta(d, 300)                       # 300 cristaux en 5 min -> 1 par s
     assert d["eta_source"] == "mesuré" and d["minutes_left"] == round(700 / 60, 1) and d["rate_per_h"] == 3600
+
+
+def test_champ_vise_pas_farme():
+    raw = json.loads(json.dumps(RAW)); raw["dvm"]["field"] = "Quartz Ring"
+    d = progress.build(raw)
+    assert d["doing"]["quest_field_farmed"] is False and "minutes_left" not in d["doing"]

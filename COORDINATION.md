@@ -177,7 +177,8 @@ pseudo de joueur. Champ absent ou inconnu : `null`. Fichier plus vieux que 2 min
  "doing": {"mode": "DVM" | "boucle vision ou pause", "field": champ farmé par DVM | null, "phase": "FARM" | "VENTE" |
            "VOYAGE" | ... | null,
            "quest", "quest_field", "left": cristaux restants pour l'objectif visé,
-           "bags_left", "minutes_left", "rate_per_h"?, "eta_source": "mesuré" | "modèle DVM"},
+           "quest_field_farmed": true si DVM farme bien ce champ (sinon champ écarté, trajet bloqué : pas d'estimation),
+           "bags_left", "minutes_left"?, "rate_per_h"?, "eta_source"?: "mesuré" | "modèle DVM"},
            (les clés quest... sont absentes quand aucune quête n'est visée ; « mesuré » = rythme réel du compteur
             de quête sur les 10 dernières minutes)
  "skills": ["SLASH", "SHOCK"],              v1 : compétences équipées

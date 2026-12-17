@@ -112,7 +112,8 @@ def build(raw, done_log=None, prev_skills=None, last_skill=None):
         cps, trip = num(dvm.get("cps"), 0, 1000), num(dvm.get("trip"), 0, 3600) or 0
         doing.update({"quest": name(plan.get("quest")), "quest_field": name(plan.get("field")), "left": left,
                       "bags_left": math.ceil(left / cap)})
-        if cps:
+        doing["quest_field_farmed"] = bool(dvm.get("on")) and doing["field"] == doing["quest_field"]
+        if cps and doing["quest_field_farmed"]:
             # temps de minage + un trajet/vente par sac (mesures de DVM)
             doing["minutes_left"] = round((left / cps + math.ceil(left / cap) * trip) / 60, 1)
     return {
@@ -159,7 +160,7 @@ class ProgressWriter(threading.Thread):
 
     def measured_eta(self, doing, now):
         """Temps restant d'après le rythme réel du compteur de quête (10 dernières minutes)."""
-        if doing.get("left") is None:
+        if doing.get("left") is None or not doing.get("quest_field_farmed"):
             return
         key = (doing.get("quest"), doing.get("quest_field"))
         if key != getattr(self, "_eta_key", None):
