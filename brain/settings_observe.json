@@ -46,7 +46,9 @@
       "Edit(//workspace/DECOUVERTES.md)",
       "Edit(//workspace/EXPLORATION.md)",
       "Edit(//workspace/.git/**)",
-      "Edit(//workspace/bridge/inbox/**)"
+      "Edit(//workspace/bridge/inbox/**)",
+      "Edit(//workspace/GOULOT.md)",
+      "Edit(//workspace/SUIVI.md)"
     ]
   },
   "includeCoAuthoredBy": false,

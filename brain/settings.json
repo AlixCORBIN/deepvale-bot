@@ -25,7 +25,9 @@
       "Bash(ls:*)",
       "Bash(/workspace/brain/tail.sh:*)",
       "Bash(/workspace/brain/journal.sh:*)",
-      "Bash(date:*)"
+      "Bash(date:*)",
+      "Edit(//workspace/GOULOT.md)",
+      "Edit(//workspace/SUIVI.md)"
     ],
     "deny": [
       "Read(//proc/**)",

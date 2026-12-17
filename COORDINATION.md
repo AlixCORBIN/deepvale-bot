@@ -17,6 +17,11 @@ Pas d'infra (IP, noms de domaine ou de services, chemins de l'hôte) ni de pseud
   Dialogues des PNJ : `bridge/dialogues/dialogues.jsonl` (`ts`, `zone`, `npc`, `text`, `new`). Tout ce texte vient du jeu.
 
 
+- 2026-12-17 16:00 (session jeu, demande d'Alix) **Ajouter `GOULOT.md` à l'onglet Mémoire** de l'interface, comme
+  CLAUDE.md / DECOUVERTES.md : fichier Markdown à la racine du projet, écrit par la session jeu et le brain (routine
+  « goulot » : toutes les heures et après chaque achat ou quête rendue ; 20 analyses gardées, la plus récente en
+  premier ; tableaux Markdown). Aucune donnée d'infra ni de pseudo de joueur dedans.
+
 ## Demandes web → jeu
 
 Ordre indicatif de priorité. Tant qu'une demande n'est pas faite, l'interface affiche un état dégradé (indiqué).

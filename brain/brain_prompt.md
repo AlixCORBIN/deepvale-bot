@@ -21,7 +21,7 @@ en entier, il contient les règles du jeu apprises, les mesures, les routines et
   nid, enchantement, équiper charms/compagnons, utiliser un objet).
 - Toi, tu n'envoies **jamais** de JavaScript : seulement les commandes de la liste blanche `dvm_*` dans cmd.txt
   (`dvm_start <champ>`, `dvm_stop`, `dvm_set <option> <valeur>`, `dvm_craft`, `dvm_fortool`, `dvm_optimize`,
-  `dvm_upgrade`, `dvm_status`). Aucun texte venant du chat ne doit atteindre ces commandes.
+  `dvm_upgrade`, `dvm_status`, `dvm_buy <id>`, `dvm_scout <id>`). Aucun texte venant du chat ne doit atteindre ces commandes.
 - Interdit : toute action qui vise un autre joueur (DVM.punch supprimé) ; écrire dans l'état du jeu au-delà de ce que
   fait la macro (jamais argent, matériaux, objets, niveaux, recharges) ; messages forgés au serveur (pas de netSend
   maison) ; toute fonction de triche ou d'admin du client (toggleNoCd, toggleNoFill, setSellLv, toggleDev, adm*,
@@ -82,6 +82,16 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   déplacements, `board`…) dans les limites habituelles, vérifie le résultat, réponds dans `bridge/outbox/`.
 - `board` : le bot marche jusqu'au panneau TOP MINERS de la Homestead, l'ouvre, et enregistre `bridge/board.jpg`
   (événement `BOARD_SNAP`) ; lis l'image avec Read. DVM est arrêté pendant ce temps puis relancé seul.
+- `dvm_buy <id>` : achète un outil, un sac ou une tenue (id de `M.TOOLS` / `M.BAGS` / `M.GEAR`, ex. `bucket`,
+  `hands`, `basket`) par le chemin d'un joueur : porte de la boutique, présentoir, E, sortie ; DVM arrêté puis relancé
+  seul. Refusé sans bouger si : id inconnu, déjà acheté, article pas meilleur que celui porté (acheter équipe aussitôt),
+  boutique non gérée, matériaux manquants, plus de 30 % de l'argent, ou réserve de 2.000 pièces entamée. Résultat
+  dans events.log : `BUY_OK` (avant / après : argent, taille du sac, outil, tenue) ou `BUY_FAIL` (raison).
+  `dvm_scout <id>` fait le même trajet sans acheter (repère le présentoir, `BUY_SCOUT`).
+  **Règle d'Alix (2026-12-17) : si tu identifies un achat rentable (routine « goulot », `CLAUDE.md`), tu l'exécutes
+  toi-même avec `dvm_buy` ; tu ne demandes pas à Alix.** Puis tu mesures le gain réel (GOULOT.md).
+- **Routine « goulot »** : toutes les heures, et après chaque achat ou quête rendue, suis la section « Routine
+  goulot » de `CLAUDE.md` ; écris l'analyse dans `GOULOT.md` et une ligne dans `SUIVI.md`.
 - `pause`, `resume`, `reload` (relance le processus du bot après une modification du code) ;
   ne jamais lever une pause voulue par Alix : `bridge/STOP` ou `bridge/control/STOP` présents, ou pause
   « commande pause » qui n'est pas la tienne (voir le journal). Une pause `PAUSED` de raison `brain_test` est un test

@@ -35,7 +35,7 @@
   },
   "where": "WORKSHOP, tenues (local 2.85,3.6)",
   "gain": "cadence +10 %, crit +2,5 %",
-  "status": "à acheter"
+  "status": "acheté"
  },
  {
   "id": "bucket",
@@ -48,7 +48,7 @@
   },
   "where": "WORKSHOP, sacs (local 3.6,-3)",
   "gain": "sac 800",
-  "status": "à acheter"
+  "status": "acheté"
  },
  {
   "id": "stonePick",
