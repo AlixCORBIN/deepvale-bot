@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-11"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-12"   # doit égaler D.version dans guard/dvm/dvm.js
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
