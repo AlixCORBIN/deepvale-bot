@@ -521,3 +521,8 @@ def browser_crash_page(img):
         return False
     btn = img[352:380, 860:935].reshape(-1, 3).mean(0)          # BGR
     return btn[0] > 150 and btn[2] < 90                       # bleu
+
+
+def talk_prompt(img):
+    """Bouton « E · TALK » en bas de l'écran (un PNJ est à portée). Mesuré le 2026-12-17 : lu « ?? TALK » à y~585."""
+    return any("TALK" in t for _, t, _ in read_text(img, (560, 572, 720, 612)))

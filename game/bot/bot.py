@@ -577,7 +577,7 @@ class Bot:
                 event("QUEST_START", field=a[0], n=int(a[1]), color=self.quest["color"])
                 self.unpause()
                 self.set_state("IDLE")
-            elif op == "talk" and a == ["flint"]:
+            elif op == "talk" and len(a) == 1 and a[0] in ("flint", "bram"):
                 self.talk_npc(a[0])
             elif op == "quest_stop" and not a:
                 if self.quest:
@@ -602,10 +602,29 @@ class Bot:
         d = "/data/screenshots/npc"
         os.makedirs(d, exist_ok=True)
         before = self.read_money(self.grab())
-        self.go_home(f"PNJ {npc}")
-        for dx, dy in quests.TO_FLINT:
-            nav.goto(dx, dy, log=lambda m: None)
+        if npc == "flint":
+            self.go_home(f"PNJ {npc}")
+            for dx, dy in quests.TO_FLINT:
+                nav.goto(dx, dy, log=lambda m: None)
+        else:                       # Bram : forge en bas à gauche du champ du Prism (de jour seulement)
+            ok, why = quests.route_prism(self)
+            if not ok:
+                event("NPC_TALK", npc=npc, ok=False, why=why)
+                self.set_state("IDLE")
+                return
         time.sleep(0.6)
+        found = vision.talk_prompt(self.grab())
+        for dx, dy in [(-80, 50)] * 6 + [(-60, -40), (60, 40), (-120, 0), (0, 80)] * 2:
+            if found:
+                break
+            nav.goto(dx, dy, tol=12, max_steps=8, log=lambda m: None)
+            time.sleep(0.5)
+            found = vision.talk_prompt(self.grab())
+        if not found:
+            cv2.imwrite(f"{d}/{time.strftime('%H%M%S')}_{npc}_introuvable.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
+            event("NPC_TALK", npc=npc, ok=False, why="bouton TALK non trouvé")
+            self.set_state("IDLE")
+            return
         stamp = time.strftime("%H%M%S")
         cv2.imwrite(f"{d}/{stamp}_{npc}_0.jpg", self.grab(), [cv2.IMWRITE_JPEG_QUALITY, 85])
         for i in range(1, 5):
@@ -615,7 +634,7 @@ class Bot:
         time.sleep(1.5)            # pas d'Échap : sans dialogue ouvert, il ouvre le menu pause du jeu
         after = self.read_money(self.grab())
         delta = (after - before) if (before is not None and after is not None) else None
-        event("NPC_TALK", npc=npc, money_before=before, money_after=after, delta=delta, snaps=f"npc/{stamp}_{npc}_*.jpg")
+        event("NPC_TALK", npc=npc, ok=True, money_before=before, money_after=after, delta=delta, snaps=f"npc/{stamp}_{npc}_*.jpg")
         self.set_state("IDLE")
 
     # ------------------------------------------------------------ écrans hors jeu
