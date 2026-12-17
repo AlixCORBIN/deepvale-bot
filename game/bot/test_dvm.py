@@ -247,7 +247,8 @@ def test_nouveaux_reglages_bornes():
 
 
 def test_quete_contre_mode_argent():
-    plan = '{"field": "Emerald Terrace", "quest": "THE BIG ORDER", "goal": {"t": "mine"}, "p": 0, "reward": 6000, "left": 750}'
+    plan = ('{"field": "Emerald Terrace", "quest": "THE BIG ORDER", "goal": {"t": "mine"}, "p": 0, "reward": 6000, "left": 750,'
+            ' "rest": [{"t": "mine", "field": "Emerald Terrace", "left": 750}]}')
     # la quête rapporte plus : mode argent suspendu, champ de la quête
     sup, evs, _ = make([plan, '{"money": 25000, "quest": 40000}', "{}", "ok"])
     sup.money, sup.field = True, "Quartz Ring"
@@ -258,3 +259,14 @@ def test_quete_contre_mode_argent():
     sup2.money, sup2.field = True, "Quartz Ring"
     sup2.replan(1000.0)
     assert sup2.money_hold is None and sup2.field == "Quartz Ring" and evs2 == []
+
+
+def test_quete_impossible_ne_suspend_pas_le_mode_argent():
+    plan = ('{"field": "Prism Plateau", "quest": "THE BIG ORDER", "goal": {"t": "mine"}, "p": 0, "reward": 6000, "left": 1100,'
+            ' "rest": [{"t": "mine", "field": "Emerald Terrace", "left": 750}, {"t": "mine", "field": "Prism Plateau", "left": 1100}]}')
+    sup, evs, _ = make([plan])
+    sup.money, sup.field = True, "Quartz Cavern"
+    sup.bad_fields = {"Emerald Terrace": 5000.0}
+    sup.replan(1000.0)
+    assert sup.money_hold is None and sup.field == "Quartz Cavern"
+    assert not any("questValueAll" in c for c in sup.cdp.calls)

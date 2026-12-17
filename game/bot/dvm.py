@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-10"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-11"   # doit égaler D.version dans guard/dvm/dvm.js
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -516,16 +516,25 @@ class Supervisor:
             if f not in FIELDS:
                 self.money_hold = None
                 return
-            try:
-                goal = plan.get("goal") or {}
-                v = json.loads(self.cdp.eval(
-                    f"window.DVM.questValue({json.dumps(f)}, {int(plan.get('left') or 0)}, {int(plan.get('reward') or 0)}, "
-                    f"{json.dumps(goal.get('t') == 'mine')})") or "null")
-            except Exception:
-                return
-            if not v:
-                return
-            quest_h = v.get("quest") if v.get("quest") is not None else (plan.get("reward") or 0)
+            goal = plan.get("goal") or {}
+            rest = [r for r in (plan.get("rest") or []) if isinstance(r, dict)]
+            # Une quête qui ne peut pas être finie par DVM (objectif sans champ, champ écarté) ne passe pas devant.
+            unreachable = [r.get("field") for r in rest if r.get("field") not in FIELDS or self.bad_fields.get(r.get("field"), 0) > now]
+            if unreachable or not rest:
+                quest_h = 0
+                v = {"money": None}
+            else:
+                try:
+                    v = json.loads(self.cdp.eval(
+                        f"window.DVM.questValueAll({json.dumps([{'field': r['field'], 'left': int(r.get('left') or 0)} for r in rest])}, "
+                        f"{int(plan.get('reward') or 0)})") or "null")
+                except Exception:
+                    return
+                if not v or v.get("quest") is None:
+                    return
+                quest_h = v["quest"]
+            if v.get("money") is None:
+                v["money"] = float("inf")
             better = quest_h > v.get("money", 0)
             if better and not self.money_hold:
                 self.money_hold = {"quest": plan.get("quest"), "field": f}
