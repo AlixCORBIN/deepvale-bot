@@ -128,3 +128,16 @@ def test_ordre_alix_pilotage_meme_session_active(tmp_path, monkeypatch):
     x.step()
     assert seen == [(False, True, "va voir le leaderboard")]          # pilotage, verrou posé pendant le réveil
     assert not (b / "control" / "operator_override").exists()         # retiré après
+
+
+def test_ordre_alix_hors_quota(tmp_path, monkeypatch):
+    x, b = make(tmp_path, monkeypatch)
+    runs = []
+    monkeypatch.setattr(x, "run", lambda cls, batch, observe=False: runs.append(cls) or True)
+    now = time.time()
+    x.history = [(now - 600 + i, "critique") for i in range(w.CRIT_PER_HOUR)]   # plafond critique atteint
+    x.last_run_t = now - 200
+    x.add({"type": "OPERATOR_MESSAGE", "data": {"id": "a2", "text": "ordre"}})
+    x.first_pending -= 11
+    x.step()
+    assert runs == ["critique"]

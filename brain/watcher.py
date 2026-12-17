@@ -36,6 +36,9 @@ PRIO_PER_HOUR = int(ENV("BRAIN_PRIO_PER_HOUR", "2"))
 PRIO_PER_DAY = int(ENV("BRAIN_PRIO_PER_DAY", "12"))
 CRIT_PER_HOUR = int(ENV("BRAIN_CRIT_PER_HOUR", "4"))
 CRIT_PER_DAY = int(ENV("BRAIN_CRIT_PER_DAY", "20"))
+# Ordres d'Alix : hors des quotas des réveils (ils passent avant tout), avec un plafond de sécurité contre une boucle.
+OP_PER_HOUR = int(ENV("BRAIN_OP_PER_HOUR", "20"))
+OP_PER_DAY = int(ENV("BRAIN_OP_PER_DAY", "100"))
 DEBOUNCE_S = float(ENV("BRAIN_DEBOUNCE_S", "10"))
 MIN_GAP_S = float(ENV("BRAIN_MIN_GAP_S", "120"))
 PERIODIC_S = float(ENV("BRAIN_PERIODIC_S", str(3 * 3600)))
@@ -436,7 +439,11 @@ class Watcher:
         gap = 30 if cls == "critique" else MIN_GAP_S
         if t - self.last_run_t < gap:
             return
-        ok, why, count_as = self.allowed(cls)
+        has_op = any(e.get("type") == "OPERATOR_MESSAGE" for _, _, e in self.pending)
+        if has_op and self._count(3600, "operateur") < OP_PER_HOUR and self._day_count("operateur") < OP_PER_DAY:
+            ok, why, count_as, cls = True, None, "operateur", "critique"
+        else:
+            ok, why, count_as = self.allowed(cls)
         if not ok:
             # Un critique bloqué ne bloque pas les autres classes, et inversement.
             for other in ("prioritaire", "ordinaire"):
