@@ -9,7 +9,8 @@
       "Bash(ls:*)",
       "Bash(/workspace/brain/tail.sh:*)",
       "Bash(/workspace/brain/journal.sh:*)",
-      "Write(//workspace/bridge/outbox/**)"
+      "Edit(//workspace/bridge/outbox/**)",
+      "Bash(date:*)"
     ],
     "deny": [
       "Read(//proc/**)",
@@ -22,13 +23,9 @@
       "Read(//workspace/.env)",
       "Read(//workspace/.git/config)",
       "Edit(//workspace/bridge/cmd.txt)",
-      "Write(//workspace/bridge/cmd.txt)",
       "Edit(//workspace/bridge/operator_notes.md)",
-      "Write(//workspace/bridge/operator_notes.md)",
       "Edit(//workspace/brain/**)",
-      "Write(//workspace/brain/**)",
       "Edit(//workspace/guard/**)",
-      "Write(//workspace/guard/**)",
       "WebFetch",
       "WebSearch",
       "Bash(curl:*)",
@@ -39,17 +36,17 @@
       "Bash(git remote:*)",
       "Bash(git config:*)",
       "Bash(git -c:*)",
-      "Write(//workspace/bridge/brain_journal.md)",
       "Edit(//workspace/bridge/brain_journal.md)",
       "Bash(/workspace/brain/send_cmd.sh:*)",
       "Bash(git add:*)",
       "Bash(git commit:*)",
       "Bash(git revert:*)",
-      "Edit(//workspace/**)",
-      "Write(//workspace/game/**)",
-      "Write(//workspace/CLAUDE.md)",
-      "Write(//workspace/DECOUVERTES.md)",
-      "Write(//workspace/EXPLORATION.md)"
+      "Edit(//workspace/game/**)",
+      "Edit(//workspace/CLAUDE.md)",
+      "Edit(//workspace/DECOUVERTES.md)",
+      "Edit(//workspace/EXPLORATION.md)",
+      "Edit(//workspace/.git/**)",
+      "Edit(//workspace/bridge/inbox/**)"
     ]
   },
   "includeCoAuthoredBy": false,

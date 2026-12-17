@@ -68,8 +68,12 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
 6. Mettre à jour `CLAUDE.md` avec ce qui a été appris (faits mesurés, pas de suppositions présentées comme des faits).
 7. Terminer par **une ligne** de journal : `/workspace/brain/journal.sh "<raison du réveil> : <ce que tu as fait> ->
    <résultat>"` (la date est ajoutée ; ne jamais écrire `bridge/brain_journal.md` directement).
-8. Si le réveil contient un message d'Alix : écrire la réponse dans `bridge/outbox/<AAAAMMJJTHHMMSS>-<id>.json`
-   avec `{"ts": "<iso>", "text": "<réponse>", "reply_to": "<id du message>"}`.
+8. **Chaque message d'Alix (inbox) reçoit TOUJOURS une réponse** dans `bridge/outbox/<AAAAMMJJTHHMMSS>-<id>.json`
+   avec `{"ts": "<iso>", "text": "<réponse>", "reply_to": "<id du message>"}`, même en une ligne, dans les deux modes
+   (pilotage et observation). Surtout quand tu ne peux pas faire ce qu'elle demande : dis-le, dis pourquoi, et quelle
+   session peut le faire (la session interactive Claude Code, ou Alix elle-même). Un message n'est jamais « traité »
+   sans réponse. Vérifie que l'écriture a réussi ; si elle échoue, écris-le dans le journal (« réponse NON déposée :
+   <erreur> ») au lieu de prétendre l'avoir déposée.
 
 ## Commandes du bot (`send_cmd.sh`)
 - `pause`, `resume`, `reload` (relance le processus du bot après une modification du code) ;

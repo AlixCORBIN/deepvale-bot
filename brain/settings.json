@@ -6,12 +6,10 @@
       "Glob(//workspace/**)",
       "Grep(//workspace/**)",
       "Edit(//workspace/game/bot/**)",
-      "Write(//workspace/game/bot/**)",
       "Edit(//workspace/CLAUDE.md)",
-      "Write(//workspace/CLAUDE.md)",
       "Edit(//workspace/DECOUVERTES.md)",
       "Edit(//workspace/EXPLORATION.md)",
-      "Write(//workspace/bridge/outbox/**)",
+      "Edit(//workspace/bridge/outbox/**)",
       "Bash(/workspace/brain/send_cmd.sh:*)",
       "Bash(/workspace/brain/run_tests.sh)",
       "Bash(git status)",
@@ -26,7 +24,8 @@
       "Bash(date)",
       "Bash(ls:*)",
       "Bash(/workspace/brain/tail.sh:*)",
-      "Bash(/workspace/brain/journal.sh:*)"
+      "Bash(/workspace/brain/journal.sh:*)",
+      "Bash(date:*)"
     ],
     "deny": [
       "Read(//proc/**)",
@@ -39,13 +38,9 @@
       "Read(//workspace/.env)",
       "Read(//workspace/.git/config)",
       "Edit(//workspace/bridge/cmd.txt)",
-      "Write(//workspace/bridge/cmd.txt)",
       "Edit(//workspace/bridge/operator_notes.md)",
-      "Write(//workspace/bridge/operator_notes.md)",
       "Edit(//workspace/brain/**)",
-      "Write(//workspace/brain/**)",
       "Edit(//workspace/guard/**)",
-      "Write(//workspace/guard/**)",
       "WebFetch",
       "WebSearch",
       "Bash(curl:*)",
@@ -56,7 +51,6 @@
       "Bash(git remote:*)",
       "Bash(git config:*)",
       "Bash(git -c:*)",
-      "Write(//workspace/bridge/brain_journal.md)",
       "Edit(//workspace/bridge/brain_journal.md)"
     ]
   },
