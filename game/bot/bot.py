@@ -934,6 +934,8 @@ class Bot:
         no_target = 0
         slash_fail = 0
         last_slash = 0
+        moves = 0               # déplacements « SLASH sans effet » depuis le dernier progrès du sac
+        pct_seen = self.bag_pct or 0
         while time.time() < t_end:
             self.read_commands()
             if self.paused or self.state != "MINE" or stop_requested():
@@ -945,6 +947,13 @@ class Bot:
             self.read_money(img)
             if (conf >= 0.9 and pct >= 100) or vision.bag_full_banner(img)[0]:
                 return True
+            if conf >= 0.9 and pct > pct_seen:
+                pct_seen, moves = pct, 0
+            if moves >= 3:
+                # Mesuré le 2026-12-17 : quand le trajet finit hors du champ (gué, rebord au-dessus du Quartz Ring),
+                # le bot enchaînait 7 déplacements pendant ~2 min. Après 3 sans progrès, on rend la main (échec).
+                log("minage abandonné : 3 déplacements sans progrès du sac (hors du champ ?)")
+                return False
             if not self.no_slash and (time.time() - last_slash >= CFG.get("slash_cooldown_s", 10.5)
                                       or slash_fail == 0 and last_slash == 0):
                 last_slash = time.time()
@@ -960,6 +969,7 @@ class Bot:
                         k = min(1.0, 140 / max(1, abs(dx), abs(dy)))
                         if max(abs(dx), abs(dy)) > 40:
                             log(f"SLASH sans effet : vers le cœur du champ ({dx * k:+.0f},{dy * k:+.0f})")
+                            moves += 1
                             nav.goto(dx * k, dy * k, tol=15, max_steps=6, log=lambda m: None)
                     slash_fail = 0
                     last_slash = 0          # retenter tout de suite après le déplacement
