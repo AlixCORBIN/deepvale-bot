@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-5"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-6"   # doit égaler D.version dans guard/dvm/dvm.js
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
