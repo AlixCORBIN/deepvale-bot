@@ -104,6 +104,8 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctl:/chat_ctl:rw
       # Résumé public de l'état du bot pour l'agent de chat (web/app/chatctx.py), seul dossier qu'il lit de l'état.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctx:/chat_ctx:rw
+      # Mémoire de l'agent de chat (players.json, notes.md), écrite par deepvale-chat : affichée en lecture seule.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_memory:/chat_memory:ro
       # Mémoire et suivi (lecture seule) ; le dossier entier pour suivre les remplacements de fichiers.
       - ./:/repo:ro
     read_only: true
@@ -143,6 +145,9 @@ services:
       CHAT_PSEUDO: ${CHAT_PSEUDO:-}             # pseudo du bot dans le jeu (dans .env)
       CHAT_OTHER_BOTS: ${CHAT_OTHER_BOTS:-}     # pseudos de l'autre bot Claude, séparés par des virgules
       CHAT_MODEL: ${CHAT_MODEL:-haiku}
+      # Noms de l'opérateur (dans .env) : toute phrase qui les cite est écartée de la mémoire de l'agent.
+      CHAT_OPERATOR_NAMES: ${CHAT_OPERATOR_NAMES:-}
+      CHAT_MEMORY_BLOCK: ${CHAT_MEMORY_BLOCK:-}       # mots d'infra propres à l'installation (dans .env)
       TZ: ${TZ:-Europe/Paris}
     volumes:
       # Personnalité (PERSONA.md, hors dépôt ; modèle : chat/PERSONA.example.md). Dossier entier, pour suivre
@@ -152,6 +157,9 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:ro
       # Résumé de l'état du bot (argent, activité, quête, compétences), écrit par deepvale-web ; pas de bridge/.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctx:/chat_ctx:ro
+      # Mémoire tenue par le code de l'agent (joueurs, notes de conversation filtrées) : seul dossier qu'il écrit
+      # en plus de chat_out/.
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_memory:/chat_memory:rw
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_out:/chat_out:rw
       # Jeton Claude (root:600) : monté en fichier, lu en root par l'entrypoint, qui passe ensuite en uid 1000.
       - ${DEEPVALE_RUNTIME:-./runtime}/secrets/claude.env:/run/secrets/claude.env:ro

@@ -3,7 +3,9 @@
 import { h, btn, clear, hhmmss, ago } from "./dom.js";
 
 let c = null;
-let box = null, facts = null, list = null, autoInput = null, autoNote = null;
+let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null;
+const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
+const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
 const SEND_MAX_AGE_S = 300;
 
 const STATUS = {
@@ -83,6 +85,17 @@ function render() {
       ...fact("Propositions (1 h)", `${a.proposals_1h ?? 0} / ${lim.per_hour ?? "?"}, une toutes les ${lim.min_interval_s ?? "?"} s au plus`),
       ...fact("Appels au modèle (1 h)", `${a.calls_1h ?? 0} / ${lim.calls_per_hour ?? "?"}`),
       ...fact("Dernier appel", a.last_call ? `${hhmmss(a.last_call.ts)}, ${a.last_call.result}, ${a.last_call.ms ?? "?"} ms` : "aucun"));
+    if (a.memory) {
+      const m = a.memory;
+      facts.append(...fact("Mémoire", `${m.players ?? 0} joueur(s), ${m.notes ?? 0} note(s), ` +
+        `${m.conversation_open ? "conversation en cours" : "aucune conversation en cours"}, ` +
+        `résumés ${m.calls_1h ?? 0} / ${m.calls_per_hour ?? "?"} par heure`));
+    }
+    if (a.last_memory) {
+      const lm = a.last_memory;
+      facts.append(...fact("Dernier résumé", `${hhmmss(lm.ts)}, ${lm.result || "?"}, ${lm.notes ?? 0} note(s) gardée(s)` +
+        (lm.dropped ? `, ${lm.dropped} écartée(s) par le filtre` : "")));
+    }
     if (!a.pseudo_set) facts.append(...fact("Attention", "CHAT_PSEUDO absent : l'agent ne répond à personne"));
     if (a.last_error) facts.append(...fact("Dernière erreur", a.last_error));
   }
@@ -97,6 +110,65 @@ function render() {
   for (const d of items.slice().reverse()) list.appendChild(draftEl(d, s.writable));
   if (!items.length) list.appendChild(h("p", { class: "empty",
     text: "Aucune proposition. L'agent ne répond que si on cite son pseudo, si on lui répond, ou parfois à l'autre bot." }));
+  renderMemory(s && s.memory);
+}
+
+function when(ts) {
+  if (!ts) return "?";
+  const local = /^(\d{4})-(\d\d)-(\d\d) (\d\d:\d\d)$/.exec(String(ts));   // notes.md : heure de Paris, sans fuseau
+  if (local) return `${local[3]}/${local[2]} ${local[4]}`;
+  const d = new Date(String(ts).replace(" ", "T"));
+  if (isNaN(d)) return String(ts).slice(0, 16);
+  return d.toLocaleString("fr-FR", { timeZone: "Europe/Paris", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
+
+function playerEl(p) {
+  const d = h("details", { class: "memp", open: openPlayers.has(p.name) || null });
+  d.addEventListener("toggle", () => { d.open ? openPlayers.add(p.name) : openPlayers.delete(p.name); });
+  d.appendChild(h("summary", {},
+    h("strong", { text: p.name || "?" }),
+    h("span", { class: "da-tag" + (p.tone === "hostile" ? " da-tag--signal" : ""), text: TONE[p.tone] || "ton inconnu" }),
+    h("span", { class: "da-mono-sm memp__meta", text: `${p.messages} message(s), vu ${when(p.last_seen)}` })));
+  const body = h("div", { class: "memp__body" });
+  body.appendChild(h("p", { class: "da-mono-sm", text: "Sujets : " +
+    (p.topics.length ? p.topics.map((t) => `${t.name} (${t.n})`).join(", ") : "aucun repéré") }));
+  if (p.jokes.length) {
+    body.appendChild(h("p", { class: "memp__h", text: "Vannes déjà faites (jamais refaites à ce joueur)" }));
+    body.appendChild(h("ul", { class: "memlist" }, ...p.jokes.slice().reverse().map((j) =>
+      h("li", {}, h("span", { class: "da-mono-sm memlist__k", text: j.sent ? "envoyée" : "proposée" }), h("span", { text: j.text })))));
+  }
+  if (p.recent.length) {
+    body.appendChild(h("p", { class: "memp__h", text: "Derniers échanges" }));
+    body.appendChild(h("ul", { class: "memlist" }, ...p.recent.map((r) =>
+      h("li", {}, h("span", { class: "da-mono-sm memlist__k", text: `${hhmmss(r.ts)} ${r.who}` }), h("span", { text: r.text })))));
+  }
+  d.appendChild(body);
+  return d;
+}
+
+function renderMemory(m) {
+  clear(mem);
+  mem.appendChild(h("h3", { id: "t-chatmem", class: "chat-h", text: "Mémoire de l'agent (lecture seule)" }));
+  mem.appendChild(h("p", { class: "hint", text: "Tenue par le code de l'agent à partir du chat, après filtrage : aucune consigne, " +
+    "rien sur toi ni sur l'infra. Une conversation est résumée 5 min après son dernier message." }));
+  if (!m || !m.available) {
+    mem.appendChild(h("p", { class: "empty", text: "Dossier chat_memory/ non monté dans l'interface." }));
+    return;
+  }
+  mem.appendChild(h("p", { class: "memp__h", text: `Notes (${m.notes.length})` }));
+  if (m.old.length) {
+    mem.appendChild(h("ul", { class: "memlist" }, ...m.old.map((x) =>
+      h("li", {}, h("span", { class: "da-mono-sm memlist__k", text: "ancien" }), h("span", { text: x })))));
+  }
+  if (m.notes.length) {
+    mem.appendChild(h("ul", { class: "memlist" }, ...m.notes.slice().reverse().map((n) =>
+      h("li", {}, h("span", { class: "da-mono-sm memlist__k", text: `${when(n.ts)} ${n.who}` }), h("span", { text: n.text })))));
+  } else if (!m.old.length) {
+    mem.appendChild(h("p", { class: "empty", text: "Aucune note pour l'instant." }));
+  }
+  mem.appendChild(h("p", { class: "memp__h", text: `Joueurs (${m.players_total})` }));
+  if (!m.players.length) mem.appendChild(h("p", { class: "empty", text: "Aucun joueur en mémoire." }));
+  for (const p of m.players) mem.appendChild(playerEl(p));
 }
 
 async function setAuto(on) {
@@ -122,11 +194,12 @@ export function init(ctx) {
   autoNote = h("p", { class: "hint" });
   facts = h("dl", { class: "facts" });
   list = h("div", { class: "drafts" });
+  mem = h("section", { class: "chatmem", "aria-labelledby": "t-chatmem" });
   box = h("section", { class: "chatagent", "aria-labelledby": "t-chatagent" },
     h("h3", { id: "t-chatagent", class: "chat-h", text: "Réponses proposées par l'agent de chat" }),
     facts,
     h("div", { class: "row-actions" }, h("label", { class: "toggle", for: "chatauto" }, autoInput, "Mode automatique")),
-    autoNote, list);
+    autoNote, list, mem);
   panel.querySelector(".hint").after(box);
   c.on("chatagent", render);
   setInterval(render, 15000);       // propositions qui deviennent périmées

@@ -171,3 +171,17 @@ textarea.da-input { min-height: 96px; padding: var(--space-3); resize: vertical;
 .draft__to strong { color: var(--ink); font-weight: 600; }
 .draft__text { font: 400 15px/23px var(--font-sans); }
 .draft__when { color: var(--ink-subtle); margin-left: auto; }
+/* Mémoire de l'agent de chat (lecture seule) */
+.chatmem { display: grid; gap: var(--space-2); margin-top: var(--space-4); }
+.chatmem .hint { margin: 0; }
+.memp__h { margin: var(--space-2) 0 0; font: 600 13px/20px var(--font-sans); color: var(--ink); }
+.memlist { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-1); }
+.memlist li { display: grid; grid-template-columns: 9.5em minmax(0, 1fr); gap: var(--space-3); overflow-wrap: anywhere;
+  font: 400 14px/21px var(--font-sans); }
+.memlist__k { color: var(--ink-subtle); }
+.memp { background: var(--surface); border-radius: var(--radius-md); padding: var(--space-2) var(--space-4); }
+.memp summary { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); cursor: pointer; padding: var(--space-1) 0; }
+.memp summary strong { font-weight: 600; overflow-wrap: anywhere; }
+.memp__meta { color: var(--ink-muted); margin-left: auto; }
+.memp__body { display: grid; gap: var(--space-2); padding: var(--space-2) 0 var(--space-2); }
+.memp__body p { margin: 0; }

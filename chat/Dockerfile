@@ -9,6 +9,6 @@ RUN apt-get update \
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 \
     DISABLE_AUTOUPDATER=1 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 DISABLE_TELEMETRY=1 DISABLE_ERROR_REPORTING=1
 WORKDIR /app
-COPY entrypoint.sh chatd.py prompt.py ./
+COPY entrypoint.sh chatd.py prompt.py memory.py ./
 ENTRYPOINT ["/app/entrypoint.sh"]
 CMD ["python3", "/app/chatd.py"]

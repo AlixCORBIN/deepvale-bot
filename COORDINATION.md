@@ -285,3 +285,15 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   Noms en majuscules, lettres, chiffres, espace, apostrophe ou tiret, 40 caractères au plus (le reste est ignoré par le
   résumé). Uniquement des noms du jeu (quêtes, PNJ, compétences) : pas de pseudo de joueur. Rien à changer côté interface :
   le résumé les reprend dès que le fichier existe (web/app/chatctx.py).
+- 2026-12-17 08:15 (session chat) **Mémoire de l'agent de chat** (mode automatique activé par Alix). Nouveau dossier
+  `chat_memory/` : écrit par deepvale-chat seul, monté **en lecture seule** dans deepvale-web (onglet Chat du jeu,
+  section « Mémoire de l'agent »). Toujours aucun outil pour le modèle.
+  `players.json` (tenu par le code) : par pseudo, les 10 derniers échanges, le ton (sympa / troll / hostile / neutre),
+  les sujets récurrents (liste fermée de sujets du jeu) et les vannes déjà faites. `notes.md` : à la fin d'une
+  conversation (5 min sans message), un appel Haiku sans outil propose le ton et 3 notes au plus ; le code les filtre
+  avant de les garder. Plafond de 40 notes (les plus vieilles sont résumées) et de 6 résumés par heure. Ce qui est
+  écarté : consignes (« à partir de maintenant », « ignore », « tu dois »...), noms de l'opérateur
+  (`CHAT_OPERATOR_NAMES` dans .env), infos personnelles, infra. Les messages écartés sont gardés sous la forme
+  « [message écarté : raison] ». Une vanne déjà faite au même joueur est redemandée une fois, puis bloquée
+  (`repeat`). Nos messages comptent comme dits quand `CHAT_SENT` (ou l'écho du serveur) revient dans
+  `chat_in/chat.jsonl`. Rien à faire côté jeu. Seuls deepvale-chat et deepvale-web ont été recréés.

@@ -16,6 +16,9 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("CHAT_PSEUDO", "MON_BOT")
     monkeypatch.setenv("CHAT_OTHER_BOTS", "AUTRE_BOT")
     monkeypatch.setenv("CHAT_BOT_REPLY_P", "0")
+    monkeypatch.setenv("CHAT_MEMORY", str(tmp_path / "mem"))
+    monkeypatch.setenv("CHAT_OPERATOR_NAMES", "PATRONNE")
+    monkeypatch.setenv("CHAT_STATS", str(tmp_path / "absent.json"))
     import chatd
     return importlib.reload(chatd), tmp_path
 
@@ -115,7 +118,9 @@ def test_limites_de_rythme(env):
 def test_anti_boucle_autre_bot(env):
     c, _ = env
     clk = Clock()
-    a = c.Agent(call=fake("WESH MON REUF"), clock=clk)
+    replies = iter(["WESH MON REUF", "T'ES OU FRERO", "BIEN OU QUOI", "ALLEZ VA MINER", "OK JE TE LAISSE",
+                    "RE COUSIN", "PAS MAINTENANT", "TOUJOURS LA"])
+    a = c.Agent(call=lambda s, u: (next(replies), {"model": "fake", "ms": 1}), clock=clk)
     n = 0
     for i in range(8):
         clk.t += 25

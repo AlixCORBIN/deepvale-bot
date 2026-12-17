@@ -95,3 +95,26 @@ def test_mode_automatique(chat):
     assert chat.post("/api/chat/auto", json={"on": False}, headers=h).json()["auto"] is False
     chat.draft("20261216T200013-444444", text="apres coupure")
     assert chat.ca.auto_tick() == []
+
+
+def test_memoire_en_lecture_seule(chat, tmp_path, monkeypatch):
+    mem = tmp_path / "chat_memory"
+    mem.mkdir()
+    monkeypatch.setattr(chat.ca, "MEM", mem)
+    (mem / "players.json").write_text(json.dumps({"players": {
+        "J1": {"name": "J1", "last_seen": "2026-12-17T01:00:00+0100", "messages": 3, "tone": "troll",
+               "topics": {"argent": 2, "bot": 1}, "recent": [{"ts": "x", "who": "lui", "text": "<img src=x>"}],
+               "jokes": [{"ts": "x", "text": "tête de raclette", "sent": True}]},
+        "J2": {"name": "J2", "last_seen": "2026-12-17T02:00:00+0100", "tone": "pas un ton", "messages": "x"},
+        "MAUVAIS": "pas un dict"}}))
+    (mem / "notes.md").write_text("# Mémoire\n\n## Résumé des anciennes notes\n\n- J1 est le rival du bot\n\n"
+                                  "## Notes (date | joueur | note)\n\n- 2026-12-17 01:05 | J1 | J1 appelle le bot pioche\n"
+                                  "ligne libre ignorée\n")
+    m = chat.get("/api/chat/agent").json()["memory"]
+    assert m["available"] and [p["name"] for p in m["players"]] == ["J2", "J1"]
+    j2, j1 = m["players"]
+    assert j2["tone"] is None and j2["messages"] == 0
+    assert j1["topics"][0] == {"name": "argent", "n": 2} and j1["recent"][0]["text"] == "<img src=x>"
+    assert m["old"] == ["J1 est le rival du bot"] and m["notes"][0]["who"] == "J1" and len(m["notes"]) == 1
+    # aucune route n'écrit la mémoire
+    assert not any("memory" in r.path for r in chat.ca.router.routes)
