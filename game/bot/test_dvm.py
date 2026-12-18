@@ -388,3 +388,27 @@ def test_plantage_onglet_puis_relance_auto():
     sup.cdp.replies = [True]
     assert sup.try_resume(time.time() + 200) and calls == ["Quartz Cavern"] and sup.resume is None
     assert any(e[0] == "DVM_RESUMED" for e in evs)
+
+
+def test_routine_depenses_achete_le_rentable_et_fabrique_le_manquant():
+    sup, evs, d = make([])
+    sup.active = True
+    opts = {"base_s": 40, "coins": 1000000, "coinsAll": 2000000, "options": [
+        {"kind": "bag", "id": "pack", "name": "HIKER'S PACK", "cost": 90000, "gain_h": 40000, "payback_h": 2.25,
+         "missing": [{"k": "pouch", "have": 0, "n": 1, "craft": True}], "why": "matériaux manquants : pouch 0/1"},
+        {"kind": "gear", "id": "hikeJacket", "name": "HIKING JACKET", "cost": 45000, "gain_h": 9000, "payback_h": 5,
+         "missing": [], "why": None},
+        {"kind": "gear", "id": "lavaBoots", "name": "VOLCANIC BOOTS", "cost": 400000, "gain_h": 10000, "payback_h": 40,
+         "missing": [], "why": None}]}
+    sup.cdp.replies = [json.dumps(opts), "{}"]
+    bought = []
+    sup.buy = lambda i: (bought.append(i), "ok")[1]
+    sup.t_spend = 0
+    sup.spend_routine(time.time())
+    assert bought == ["hikeJacket"]
+    assert any(e[0] == "SPEND_CRAFT" and e[1]["craft"] == {"pouch": 1} for e in evs)
+    assert "VOLCANIC BOOTS" in open(os.path.join(d, "DEPENSES.md"), encoding="utf-8").read()
+    n = len(evs)
+    sup.t_spend = 0
+    sup.spend_routine(time.time() + 60)          # moins d'une heure : rien
+    assert len(evs) == n

@@ -489,3 +489,7 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
      pour une quête dont le champ n'est pas miné. Proposé : pas d'estimation si `doing.quest_field_farmed` est faux ou si
      la quête n'est pas `doing.quest` ; afficher plutôt le `bot_status`. `progress.json` ne donne `minutes_left` que
      quand DVM mine vraiment le champ de la quête.
+- 2026-12-18 16:30 (session jeu) **Demande à la session web, onglet Mémoire** : ajouter **`DEPENSES.md`**. Le fichier
+  est écrit par le superviseur dans le volume bridge : `bridge/DEPENSES.md` (markdown, un passage par heure, en ajout ;
+  pas dans le dépôt). Lecture seule. Nouveaux événements : `TAB_CRASH`, `DVM_RESUMED` (down_s), `BROWSER_RESTART`,
+  `SPEND_ROUTINE`, `SPEND_CRAFT`.

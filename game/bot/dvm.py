@@ -203,6 +203,7 @@ class Supervisor:
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
+        self.t_spend = time.time() - 3300   # routine dépenses : premier passage 5 min après le démarrage
         try:
             d = json.load(open(self.flag))
             self.active, self.field = bool(d.get("active")), d.get("field")
@@ -453,6 +454,111 @@ class Supervisor:
         self.event("BROWSER_RESTART", mem_pct=round(100 * pct), limit_pct=round(100 * limit), killed=killed, field=field)
         self.log(f"BROWSER_RESTART : mémoire du conteneur {round(100 * pct)} % (seuil {round(100 * limit)} %)")
 
+    # ------------------------------------------------------------ routine dépenses (1 fois par heure)
+    def spend_routine(self, now=None):
+        """Règle d'Alix (18/12) : une fois par heure, toutes les options de dépense chiffrées (DVM.spendOptions),
+        classées (déblocages d'abord, puis gain/coût), achat des rentables (remboursement <= 6 h au gain prudent)
+        dans le budget de DVM (réserve, 30 %/achat, 30 %/h, 10 %/h charms et défi) ; matière manquante du meilleur
+        achat -> fabrication commandée à DVM pour le passage suivant. Trace : bridge/DEPENSES.md, depenses_last.json."""
+        now = now or time.time()
+        if now - getattr(self, "t_spend", 0) < 3600:
+            return
+        last_p = os.path.join(self.bridge, "depenses_last.json")
+        try:
+            last = json.load(open(last_p, encoding="utf-8"))
+        except (OSError, ValueError):
+            last = None
+        if last and now - float(last.get("t") or 0) < 3600:
+            self.t_spend = float(last["t"])
+            return
+        self.t_spend = now
+        try:
+            d = json.loads(self.cdp.eval("window.DVM && window.DVM.spendOptions ? window.DVM.spendOptions() : 'null'") or "null")
+        except Exception as e:
+            self.log(f"routine dépenses : lecture impossible ({str(e)[:80]})")
+            return
+        if not isinstance(d, dict):
+            return
+        opts = [o for o in d.get("options") or [] if isinstance(o, dict) and IDENT.match(str(o.get("id") or ""))]
+        rank = sorted(opts, key=lambda o: (0 if o.get("unlock") else 1,
+                                           -((o.get("gain_h") or 0) / max(1, o.get("cost") or 1))))
+        override = os.path.exists(os.path.join(self.bridge, "control", "operator_override"))
+        bought, craft_for, notes = [], None, []
+        for o in rank:
+            if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= 6)):
+                o["décision"] = "pas rentable"
+                continue
+            miss = o.get("missing") or []
+            if miss:
+                if craft_for is None and o.get("kind") in ("tool", "bag", "gear") and all(m.get("craft") for m in miss) and not override:
+                    want = {m["k"]: int(m["n"]) - int(m["have"]) for m in miss
+                            if IDENT.match(str(m.get("k"))) and 0 < int(m["n"]) - int(m["have"]) <= 100}
+                    if want:
+                        try:
+                            self.cdp.eval(f"(window.DVM.craft = {json.dumps(want)}, window.DVM.total = false, "
+                                          f"window.DVM.craftDone = {{}}, JSON.stringify(window.DVM.plan()))")
+                            craft_for = o["id"]
+                            o["décision"] = "fabrication lancée : " + ", ".join(f"{k} {n}" for k, n in want.items())
+                            self.event("SPEND_CRAFT", id=o["id"], craft=want)
+                            continue
+                        except Exception as e:
+                            notes.append(f"fabrication ratée ({str(e)[:60]})")
+                o["décision"] = "matières manquantes : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in miss)
+                continue
+            if o.get("why"):
+                o["décision"] = "bloqué : " + str(o["why"])[:80]
+                continue
+            if override:
+                o["décision"] = "consigne d'opérateur en cours : pas d'achat"
+                continue
+            if o.get("kind") == "convoyeur":
+                lv = int(o.get("level") or 0)
+                if 1 <= lv <= 30:
+                    self.cdp.eval(build("dvm_upgrade", [str(lv)]))
+                    o["décision"] = "acheté (commande au convoyeur)"
+                    bought.append(o)
+                continue
+            r = self.buy(o["id"])
+            o["décision"] = "acheté" if r == "ok" else f"achat raté : {r}"[:100]
+            if r == "ok":
+                bought.append(o)
+        rec = {"t": now, "ts": time.strftime("%Y-%m-%d %H:%M"), "coins": d.get("coins"), "coinsAll": d.get("coinsAll"),
+               "base_h": round((d.get("base_s") or 0) * 3600), "bought": [o["id"] for o in bought], "craft_for": craft_for}
+        real = None
+        if last and last.get("coinsAll") and d.get("coinsAll") and now > float(last["t"]):
+            real = round((d["coinsAll"] - last["coinsAll"]) / ((now - float(last["t"])) / 3600))
+        rec["real_h_since_last"] = real
+        self.write_spend_report(rec, rank, last, notes)
+        tmp = last_p + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False)
+        os.replace(tmp, last_p)
+        self.event("SPEND_ROUTINE", bought=rec["bought"], craft_for=craft_for, real_h=real, coins=d.get("coins"))
+
+    def write_spend_report(self, rec, rank, last, notes):
+        fr = lambda n: f"{int(n):,}".replace(",", ".") if isinstance(n, (int, float)) else "—"
+        L = [f"\n## {rec['ts']} : argent {fr(rec['coins'])}, gain prévu {fr(rec['base_h'])}/h",
+             (f"- Gain réel depuis le passage précédent ({last.get('ts')}, achats : {', '.join(last.get('bought') or []) or 'aucun'}) : "
+              f"**{fr(rec['real_h_since_last'])} pièces/h** (pièces gagnées au total)") if last else "- Premier passage.",
+             "", "| # | Option | Prix | Gain prudent /h | Remboursement | Décision |", "|---|---|---|---|---|---|"]
+        for i, o in enumerate(rank[:15], 1):
+            pb = "déblocage" if o.get("unlock") else (f"{o['payback_h']} h" if o.get("payback_h") is not None else "—")
+            L.append(f"| {i} | {str(o.get('name'))[:30]} ({o.get('kind')}) | {fr(o.get('cost'))} | {fr(o.get('gain_h'))} | {pb} | "
+                     f"{str(o.get('décision') or '')[:90]} |")
+        L.append("- Non chiffré, pas d'achat automatique : bâtiments (établi, table, nid), œufs, tirages et fusions de charms "
+                 "(erreur passée : 109 tirages pour +5,8 %), forge sacrée, défi de Pip (géré à part, allow_challenge).")
+        L += [f"- {n}" for n in notes]
+        p = os.path.join(self.bridge, "DEPENSES.md")
+        try:
+            new = not os.path.exists(p)
+            with open(p, "a", encoding="utf-8") as f:
+                if new:
+                    f.write("# DEPENSES : routine dépenses (1 passage par heure, superviseur)\n\nGain prudent = modèle × 0,6 "
+                            "(le modèle surestime). Règles : CLAUDE.md, « Routine dépenses ».\n")
+                f.write("\n".join(L) + "\n")
+        except OSError:
+            pass
+
     def stop(self, reason="dvm_stop"):
         self.save_learned()
         try:
@@ -615,6 +721,8 @@ class Supervisor:
             self.gate_check(st, now)
         if self.active and self.status is st:
             self.mem_check(st, now)
+        if self.active and self.status is st:
+            self.spend_routine(now)
         return st
 
     # ------------------------------------------------------------ objectif : portes payantes
