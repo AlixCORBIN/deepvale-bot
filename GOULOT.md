@@ -3,6 +3,18 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-18 20:55 : FORGE BARREL, gain réel ; nouveau goulot = convoyeur
+
+- **FORGE BARREL** achetée à 19:52:48 (250.000 ; boutique du donjon du volcan, DVM ac-22) : sac 8.763 -> 144.922.
+- **Avant** (HIKER'S PACK) : 18:21 -> 19:22, Obsidian Shelf, mode argent : ~480.000 pièces/h.
+- **Après** : 19:53:16 -> 20:53:31 (60 min), mêmes champ et mode : 2.995.471 -> 3.713.967 pièces gagnées, soit
+  **+718.496, ~715.000/h : +49 %**, remboursée en ~1 h. (Convoyeurs 22 à 24 achetés pendant l'heure : une part du gain
+  leur revient.)
+- **Goulot suivant : la vente** (remarque d'Alix, confirmée) : sac 142.000 cristaux, remplissage ~700 s, vente 256 s au
+  convoyeur 23 (555 /s), trajet 15 s : la vente fait **26 % du cycle**. Convoyeur 24 acheté (20:45, routine) ; 25
+  commandé (20:54, +17.500/h prudent, ~5,4 h). Au-delà (26 : ~8,5 h marginal) : pas encore rentable, la routine
+  horaire le reprendra quand le revenu monte.
+
 ## 2026-12-18 19:22 : VOLCAN, gain réel sur 1 h (exception autorisée par le dev)
 
 - **18:21:40 -> 19:22:13 (60,5 min), mode argent, Obsidian Shelf tout du long** : pièces gagnées au total
