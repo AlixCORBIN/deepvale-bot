@@ -103,6 +103,18 @@ def write_json_atomic(path, obj):
     os.replace(tmp, path)
 
 
+def write_json_inplace(path, obj):
+    """Réécrit le fichier sur place (même inode) : il est monté seul, en lecture seule, dans deepvale-chat, et un
+    montage de fichier ne suit pas un remplacement (os.replace). Le lecteur relit si le JSON est incomplet."""
+    data = json.dumps(obj, ensure_ascii=False, indent=1).encode()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT, 0o644)
+    try:
+        os.ftruncate(fd, 0)
+        os.pwrite(fd, data, 0)
+    finally:
+        os.close(fd)
+
+
 def bot_version():
     h = hashlib.sha1()
     for n in sorted(os.listdir(HERE)):
@@ -143,6 +155,7 @@ class Bot:
         self._chat_miss_t = {}
         self.net = None
         self._netstate_t = 0
+        self._online_t = 0
         if CFG.get("cdp_port"):
             # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
             self.netstate = netwatch.NetState(os.path.join(BRIDGE, "net_hello.json"),
@@ -298,6 +311,21 @@ class Bot:
         if self.net is not None and time.time() - self._netstate_t > 5:
             self._netstate_t = time.time()
             write_json_atomic(os.path.join(BRIDGE, "net_state.json"), self.netstate.snapshot())
+        if self.net is not None and time.time() - self._online_t > 30:
+            self._online_t = time.time()
+            try:
+                raw = self.dvm.cdp.eval("(() => { const N = window.__mine && window.__mine.NET; return N && N.players ? "
+                                        "JSON.stringify({me: String(N.name || ''), ps: [...N.players.values()]"
+                                        ".map(p => [p.id, String(p.name || '')])}) : null; })()")
+                c = json.loads(raw) if isinstance(raw, str) else None
+                if c:
+                    self.netstate.sync_client([(i, str(n)[:24]) for i, n in c["ps"] if isinstance(i, int)])
+            except Exception:
+                c = None
+            d = self.netstate.online()
+            d["you"] = d["you"] or (c or {}).get("me") or None
+            d["live"] = self.net.live()
+            write_json_inplace(os.path.join(BRIDGE, "players_online.json"), d)
 
     def abort_reason(self):
         """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,

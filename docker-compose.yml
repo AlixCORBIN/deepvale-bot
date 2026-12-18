@@ -158,6 +158,9 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:ro
       # Résumé de l'état du bot (argent, activité, quête, compétences), écrit par deepvale-web ; pas de bridge/.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_ctx:/chat_ctx:ro
+      # Joueurs en ligne sur notre serveur (pseudos, depuis quand), écrit par le bot toutes les 30 s, réécrit sur place
+      # (même inode) : seul fichier de bridge/ visible ici, en lecture seule.
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/players_online.json:/players_online.json:ro
       # Mémoire tenue par le code de l'agent (joueurs, notes de conversation filtrées) : seul dossier qu'il écrit
       # en plus de chat_out/.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_memory:/chat_memory:rw

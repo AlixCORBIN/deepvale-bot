@@ -213,15 +213,19 @@ class NetState:
                     except OSError:
                         pass
                 self.players = {}
+                now = time.time()
                 for p in m.get("players") or []:
-                    self.players[p.get("id")] = {"name": p.get("name"), "color": p.get("color")}
+                    # déjà là à notre arrivée : « depuis » = notre connexion (heure exacte inconnue)
+                    self.players[p.get("id")] = {"name": p.get("name"), "color": p.get("color"),
+                                                 "since": now, "since_exact": False}
                     self._player_st(p.get("id"), p.get("st") or {})
                 self.mats = {x["nid"]: {k: x.get(k) for k in ("id", "k", "by", "at")}
                              for x in m.get("mats") or [] if "nid" in x}
             elif t == "st":
                 self._player_st(m.get("id"), m.get("s") or {})
             elif t == "join":
-                self.players.setdefault(m.get("id"), {}).update({"name": m.get("name"), "color": m.get("color")})
+                self.players.setdefault(m.get("id"), {}).update({"name": m.get("name"), "color": m.get("color"),
+                                                                 "since": time.time(), "since_exact": True})
             elif t == "leave":
                 self.players.pop(m.get("id"), None)
             elif t == "mat+" and "nid" in m:
@@ -264,6 +268,33 @@ class NetState:
                                     "id": m.get("id"), "k": m.get("k"), "taker": m.get("taker")}) + "\n")
         except OSError:
             pass
+
+    def sync_client(self, pairs):
+        """Liste du client (M.NET.players : [[id, pseudo]]) : source de vérité de la présence (netwatch ne revoit pas
+        la trame hello après un redémarrage du bot). Nouveau venu sans trame join : depuis = maintenant, non exact."""
+        now = time.time()
+        with self.lock:
+            ids = set()
+            for pid, name in pairs:
+                ids.add(pid)
+                p = self.players.setdefault(pid, {})
+                if name:
+                    p["name"] = name
+                if "since" not in p:
+                    p.update({"since": now, "since_exact": False})
+            for pid in [k for k in self.players if k not in ids and k != self.you]:
+                del self.players[pid]
+
+    def online(self):
+        """Joueurs en ligne sur notre serveur (trames hello / join / leave), pour l'agent chat
+        (bridge/players_online.json) : pseudos et depuis quand, sans position ni équipement."""
+        iso = lambda t: time.strftime("%Y-%m-%dT%H:%M:%S%z", time.localtime(t)) if t else None
+        with self.lock:
+            me = self.players.get(self.you, {})
+            ps = [{"name": str(v.get("name"))[:24], "since": iso(v.get("since")), "since_exact": bool(v.get("since_exact"))}
+                  for k, v in self.players.items() if k != self.you and v.get("name")]
+            return {"ts": iso(time.time()), "room": self.room, "you": me.get("name"),
+                    "players": sorted(ps, key=lambda p: p["since"] or "")}
 
     def snapshot(self):
         with self.lock:

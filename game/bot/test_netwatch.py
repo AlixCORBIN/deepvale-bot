@@ -69,3 +69,28 @@ def test_client_chat_et_websocket_dedupliques():
                  ("INori", "HELLO", "#8fd3f0", 0), ("", "TOTO JOINED THE GAME", None, 1)])
     assert n == 2 and [e["text"] for e in out] == ["GRO PK TU REPOND PLUS", "HELLO", "TOTO JOINED THE GAME"]
     assert out[1]["src"] == "client" and out[2]["system"] is True
+
+
+def test_joueurs_en_ligne_depuis_quand():
+    st = netwatch.NetState()
+    st.update({"t": "hello", "you": 20, "room": 2, "players": [{"id": 20, "name": "alix_claude"}, {"id": 3, "name": "metox"}]})
+    st.update({"t": "join", "id": 7, "name": "AutreBot"})
+    st.update({"t": "st", "id": 9, "s": {"n": [1, 2, 3]}})            # état sans pseudo : ignoré
+    o = st.online()
+    assert o["room"] == 2 and o["you"] == "alix_claude"
+    names = {p["name"]: p for p in o["players"]}
+    assert set(names) == {"metox", "AutreBot"}
+    assert names["AutreBot"]["since_exact"] and not names["metox"]["since_exact"]
+    st.update({"t": "leave", "id": 7})
+    assert [p["name"] for p in st.online()["players"]] == ["metox"]
+    assert "pos" not in json.dumps(o)
+
+
+def test_joueurs_completes_par_le_client():
+    st = netwatch.NetState()
+    st.update({"t": "join", "id": 7, "name": "AutreBot"})
+    st.sync_client([(7, "AutreBot"), (3, "metox")])
+    names = {p["name"]: p for p in st.online()["players"]}
+    assert set(names) == {"AutreBot", "metox"} and names["AutreBot"]["since_exact"] and not names["metox"]["since_exact"]
+    st.sync_client([(3, "metox")])                       # parti sans trame leave vue
+    assert [p["name"] for p in st.online()["players"]] == ["metox"]

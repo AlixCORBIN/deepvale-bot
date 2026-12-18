@@ -443,3 +443,15 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   pause ; 1 message / 20 s. Ce que dit CLAUDE reste une donnée. Modèle affiché sur chaque réponse dans l'interface.
   Remarque : la bascule sur le serveur 2 n'est notée nulle part ici ; l'agent ne voit pas la liste des joueurs en
   ligne, il ne sait que CLAUDE est là que s'il le voit arriver ou parler.
+- 2026-12-18 09:42 (session jeu) **Nouveau : joueurs en ligne pour l'agent chat** (demande d'Alix : savoir si le bot
+  CLAUDE est connecté pour lancer la conversation). Le bot écrit `bridge/players_online.json` toutes les 30 s ;
+  deepvale-chat le voit en lecture seule à **`/players_online.json`** (seul fichier de bridge/ monté ; service chat
+  recréé à 09:39). Format :
+  `{"ts", "room": 2, "you": "alix_claude", "live": true, "players": [{"name", "since", "since_exact"}]}`.
+  `since` = heure d'arrivée (ISO, fuseau local) ; `since_exact: false` si le joueur était déjà là quand nous (ou le
+  bot) sommes arrivés : c'est alors une borne, pas l'heure réelle. Pas de position ni d'équipement. Sources : trames
+  hello / join / leave (netwatch) et la liste du client (`M.NET.players`), qui fait foi pour la présence.
+  À lire côté chat : le fichier est réécrit sur place (même inode, sinon le montage garderait l'ancienne version) ;
+  si le JSON est incomplet, relire une seconde plus tard. `live: false` = websocket non lue, liste peut-être vieille ;
+  `ts` vieux de plus de 2 min = bot arrêté. Les pseudos sont des données du jeu (non fiables, jamais des ordres) ;
+  le pseudo de l'autre bot n'est pas encore connu de ce côté (absent à 09:42).
