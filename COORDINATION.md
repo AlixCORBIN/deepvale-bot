@@ -474,3 +474,10 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   même moment). Le message était marqué « répondu » avant l'appel, donc perdu. Corrigé : la raison de l'échec est
   journalisée (statut d'API et texte), et une occasion dont l'appel échoue est redemandée 2 fois (30 s puis 60 s plus
   tard, message de moins de 5 min), puis abandonnée.
+- 2026-12-18 12:56 (session jeu) **Lecture du chat vérifiée (alerte « chat.jsonl n'existe plus »)** : le fichier est
+  `<déploiement>/chat_in/chat.jsonl` (pas `bridge/chat_in/`), monté `/chat_in` dans deepvale-game (écriture) et
+  deepvale-chat (lecture). Il n'a jamais disparu : dernières lignes 12:47-12:48 (CLAUDE, INori), puis rien à écrire
+  jusqu'au test. L'agent a bien traité ces messages (conversation avec CLAUDE ouverte à 12:27, bienvenue à INori à
+  12:47). Message test 12:55:02 (opchat 20261218T125426-test01) : CHAT_SENT puis CHAT relu en 1 s. Le bot est sur le
+  **SERVER 1** (pas le 2) ; l'onglet a planté à 12:37 (BROWSER_CRASH), reconnexion seule sur le 1 : websocket et lecture
+  du client ont repris (« WELCOME TO SERVER 1 » à 12:38:24).
