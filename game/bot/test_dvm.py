@@ -304,3 +304,26 @@ def test_porte_pas_pendant_un_trajet_plein_ni_trop_souvent():
     sup.gate_check(json.loads(status(bag=5)), t)
     sup.gate_check(json.loads(status(bag=5)), t + 10)        # moins de 5 min après : rien
     assert bought == ["plug"]
+
+
+# ---- liste noire de champs (banFields, Alix 18/12) ----
+
+def test_banfields_validation_et_js():
+    assert dvm.parse_value("banFields", ["pyrite", "obsidian", "obsidian"]) == ["obsidian", "pyrite"]
+    for bad in (["Obsidian Shelf"], ["x');alert(1)//"], ["chal"]):
+        with pytest.raises(ValueError):
+            dvm.parse_value("banFields", bad)
+    js = dvm.build("dvm_set", ["banFields", "obsidian", "charred"])
+    assert 'new Set(["charred", "obsidian"])' in js
+
+
+def test_banfields_exclut_quete_et_depart():
+    sup, evs, _ = make([])
+    sup.settings["banFields"] = ["obsidian", "charred", "pyrite"]
+    assert sup.banned() == {"Obsidian Shelf", "Charred Grove", "Pyrite Steps"}
+    assert not sup.field_ok("Obsidian Shelf") and sup.field_ok("Quartz Cavern")
+    sup.money = True
+    sup.cdp.replies = [json.dumps({"field": "Pyrite Steps", "quest": "Q", "goal": {"t": "mine"},
+                                   "rest": [{"field": "Pyrite Steps", "left": 100}]})]
+    sup.replan(time.time() + 10_000)
+    assert not any(k == "QUEST_FIELD" for k, _ in evs) and sup.money_hold is None

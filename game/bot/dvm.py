@@ -20,13 +20,16 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-15"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-16"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
 HERE = os.path.dirname(os.path.abspath(__file__))
 FIELDS = ("Quartz Ring", "Amethyst Isle", "Emerald Terrace", "Prism Plateau", "Hot Spring Rocks", "Bamboo Grove",
           "Quartz Cavern", "Obsidian Shelf", "Charred Grove", "Pyrite Steps", "The Sacred Circle")
+FIELD_IDS = {"quartz": "Quartz Ring", "amethyst": "Amethyst Isle", "emerald": "Emerald Terrace", "prism": "Prism Plateau",
+             "onsen": "Hot Spring Rocks", "bamboo": "Bamboo Grove", "cavern": "Quartz Cavern", "obsidian": "Obsidian Shelf",
+             "charred": "Charred Grove", "pyrite": "Pyrite Steps", "sacred": "The Sacred Circle"}   # id du jeu -> nom
 IDENT = re.compile(r"^[A-Za-z][A-Za-z0-9]{1,23}$")
 # option -> (type, min, max)
 SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.0), "autoBuy": ("bool",),
@@ -36,7 +39,9 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             # v2 (2026-12-17) :
             "chaseMeteor": ("bool",), "aimLoss": ("float", 0.0, 0.2), "flameW": ("float", 0.0, 20.0),
             "potionHorizon": ("int", 60, 7200), "benchVisit": ("int", 0, 300), "chalStock": ("int", 0, 5),
-            "chalCharms": ("bool",), "boosts": ("idents",)}
+            "chalCharms": ("bool",), "boosts": ("idents",),
+            # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
+            "banFields": ("fieldids",)}
 RESERVE, MAX_SHARE = 2000, 0.30
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
@@ -57,6 +62,10 @@ def parse_value(opt, raw):
     kind = spec[0]
     if kind == "field":
         return field_arg(raw)
+    if kind == "fieldids":
+        if not 0 <= len(raw) <= len(FIELD_IDS) or not all(x in FIELD_IDS for x in raw):
+            raise ValueError("champ inconnu (ids : " + " ".join(FIELD_IDS) + ")")
+        return sorted(set(raw))
     if kind == "idents":          # liste d'identifiants (filtrée sur M.CONSUMABLES dans la page)
         if not 0 <= len(raw) <= 20 or not all(IDENT.match(x) for x in raw):
             raise ValueError("liste invalide")
@@ -90,6 +99,9 @@ def build(op, args):
     if op == "dvm_set" and args and args[0] == "boosts":
         val = parse_value("boosts", args[1:])
         return f"(window.DVM.boosts = {J(val)}.filter(k => window.__mine.CONSUMABLES[k]), JSON.stringify(window.DVM.boosts))"
+    if op == "dvm_set" and args and args[0] == "banFields":
+        val = parse_value("banFields", args[1:])
+        return f"(window.DVM.banned = new Set({J(val)}), JSON.stringify([...window.DVM.banned]))"
     if op == "dvm_set" and len(args) >= 2:
         opt, val = args[0], parse_value(args[0], args[1:])
         return f"(window.DVM[{J(opt)}] = {J(val)}, 'ok')"
@@ -207,9 +219,18 @@ class Supervisor:
     def block_path(self):
         return os.path.join(self.bridge, "control", "dvm_blocked")
 
+    def banned(self):
+        """Noms des champs de la liste noire (dvm_set banFields)."""
+        return {FIELD_IDS[i] for i in self.settings.get("banFields", []) if i in FIELD_IDS}
+
+    def field_ok(self, f, now=None):
+        return f in FIELDS and f not in self.banned() and self.bad_fields.get(f, 0) <= (now or time.time())
+
     def start(self, field):
         if os.path.exists(self.block_path()):
             raise RuntimeError("DVM bloqué : cristaux retirés par le serveur ; accord d'Alix requis (bridge/control/dvm_blocked)")
+        if field in self.banned():
+            field = FALLBACK_FIELD
         if self.cdp.eval("typeof window.__mine") != "object":
             raise RuntimeError("window.__mine absent")
         self.ensure()
@@ -540,7 +561,7 @@ class Supervisor:
         except Exception:
             return
         f = plan.get("field")
-        if self.bad_fields.get(f, 0) > now:
+        if self.bad_fields.get(f, 0) > now or f in self.banned():
             return
         if self.money:
             # Règle d'Alix : quête contre mode argent, en pièces/h (récompense étalée sur le temps pour la finir).
@@ -550,7 +571,7 @@ class Supervisor:
             goal = plan.get("goal") or {}
             rest = [r for r in (plan.get("rest") or []) if isinstance(r, dict)]
             # Une quête qui ne peut pas être finie par DVM (objectif sans champ, champ écarté) ne passe pas devant.
-            unreachable = [r.get("field") for r in rest if r.get("field") not in FIELDS or self.bad_fields.get(r.get("field"), 0) > now]
+            unreachable = [r.get("field") for r in rest if not self.field_ok(r.get("field"), now)]
             if unreachable or not rest:
                 quest_h = 0
                 v = {"money": None}
@@ -610,7 +631,7 @@ class Supervisor:
                     self.quest_retry[q] = time.time() + 1800
                     self.event("QUEST_TURNIN_FAIL", npc=q, why=str(r.get("why"))[:80])
             plan = json.loads(self.cdp.eval("window.DVM.questPlan()") or "{}")
-            field = plan.get("field") if plan.get("field") in FIELDS else field0
+            field = plan.get("field") if self.field_ok(plan.get("field")) else field0
             if plan.get("field"):
                 self.event("QUEST_FIELD", field=field, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"))
         except Exception as e:
