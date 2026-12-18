@@ -663,9 +663,11 @@ class Supervisor:
             except Exception as e:
                 why = f"{why} ; nouvel essai raté : {e}"
         elif stall and cur and cur != FALLBACK_FIELD:
-            # Deuxième blocage en 10 min : ce champ est écarté 2 h (aussi pour le mode argent), DVM se rabat ailleurs.
+            # Deuxième blocage en 10 min : ce champ est écarté (aussi pour le mode argent), DVM se rabat ailleurs.
+            # Pas de chemin : 30 min seulement (souvent un départ du mauvais endroit, ex. juste après un PNJ : 18/12,
+            # Emerald Terrace écartée 2 h alors que le chemin existait) ; aucun gain : 2 h.
             bad = cur
-            self.bad_fields[bad] = time.time() + 7200
+            self.bad_fields[bad] = time.time() + (1800 if "chemin" in why else 7200)
             self._save()
             try:
                 self.cdp.eval("(window.DVM.stop(), 'ok')")
@@ -674,7 +676,7 @@ class Supervisor:
                 self.active = False
                 self.manual_field_until = time.time() + 1800
                 self.start(FALLBACK_FIELD)
-                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160], until_h=2)
+                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160], until_h=round((self.bad_fields[bad] - time.time()) / 3600, 1))
                 return
             except Exception as e:
                 why = f"{why} ; repli raté : {e}"
