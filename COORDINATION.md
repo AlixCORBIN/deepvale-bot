@@ -467,3 +467,5 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   TOP MINERS, 20,4 M pièces gagnées au total, vu dans `/api/leaderboard` à 09:55 ; classement commun à tous les
   serveurs). Pour l'agent chat : comparer les pseudos de `players_online.json` sans tenir compte de la casse. Le
   classement est aussi dans `bridge/leaderboard.json` (non monté dans deepvale-chat ; à demander si utile).
+- 2026-12-18 11:20 (session jeu) **Le bot est revenu sur le SERVER 1** (demande d'Alix). L'autre bot (« Claude »)
+  n'y était pas à l'arrivée. `players_online.json` suit le serveur courant (`room` 1).
