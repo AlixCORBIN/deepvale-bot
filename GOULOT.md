@@ -3,6 +3,41 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-18 10:40 : état des achats rentables (demande d'Alix, ~886.000 pièces)
+
+Méthode : chaque article non acheté essayé dans le modèle du jeu (DVM.status().coinsPerS, mêmes formules que le jeu,
+réglage remis aussitôt), au champ courant (Bamboo Grove, 20,15 pièces/s = ~72.500/h modèle ; mesuré en mode argent
+~90.000/h). Gain/h = écart de pièces/s × 3.600. Le modèle surestime (WICKER BASKET : +25 % prévu, +6 % mesuré).
+
+| Article | Prix | Prérequis / matières | Effet | Gain estimé | Rembourst | Décision |
+|---|---|---|---|---|---|---|
+| Convoyeur 15 + 16 | 5.851 + 7.723 | aucun | vente 64 -> 88 cristaux/s | +6.900/h (+9,5 %) | **1,96 h** (le 15 seul : 4,3 h) | **commandé** (`dvm_upgrade 16`), à refaire après la relance |
+| Convoyeur 17 | 10.194 | 16 | vente ×1,3 | +4.900/h | 2,1 h | juste au-dessus de 2 h |
+| Convoyeur 18 | 13.457 | 17 | vente ×1,3 | +4.200/h | 3,2 h | non |
+| Défi de Pip | 1.000 | autorisé (allow_challenge) | CHALLENGE CHARM (record 4.724 : ~+30 % sac, ~+30 % cristaux) | à mesurer | minutes | **fait** 10:30 (record 4.724) |
+| MAPLE PICKAXE | 160.000 | sanctuaire ; 40 RESIN (19), 2 HANDLE (ok), 4 GREEN EXTRACT, 2 FERTILIZER (à fabriquer) | 5 cases / 0,4 s, minerai +50 % | +34.400/h (+47 %) | 4,7 h | récolte en cours ; achat à décider (> 2 h) |
+| HIKING CAP | 25.000 | sanctuaire ; 20 SILK (467), 2 WHITE EXTRACT | minerai +40 % (remplace CAP) | +4.400/h (+6 %) | 5,6 h | non |
+| HIKING JACKET | 45.000 | sanctuaire ; 30 SILK, 2 CLOTH | minerai +50 % (remplace JACKET) | +7.200/h (+10 %) | 6,2 h | non |
+| HIKER'S PACK | 90.000 | sanctuaire ; 40 SILK, 2 ROPE, 1 SCAVENGER POUCH | sac 6.000 | +6.400/h (+9 %) | 14 h | non |
+| FORGE BARREL | 250.000 | donjon des cendres (`keep`, volcan) ; 2 CRATE, 1 SATCHEL, 2 INGOT | grand sac | +11.500/h (+16 %) | 22 h | **bloqué : volcan** (liste noire) |
+| MAGMA PICKAXE | 800.000 | `keep` (volcan) ; 2 R. HANDLE, 3 EDGE, 2 PURPLE SURGE ; 30 % -> 2,67 M en main | outil suivant | +53.500/h (+73 %) | 15 h | **bloqué : volcan, matières, budget** |
+| VOLCANIC BOOTS | 400.000 | `keep` ; 50 OBSIDIAN, 2 EDGE, 2 tonics | bottes | +3.200/h | 5 jours | non (obsidienne = volcan) |
+| FORGE GLOVES | 1.200.000 | `keep` | gants | ~0 ici | - | non |
+| GRAND BLOSSOM / AMETHYST SCYTHE / RADIANT SCEPTER | 15.000.000 chacun | 3 ELIXIR (SUNSTONE : montagne sacrée) + extraits, surges, poignées | outils de couleur | +105 à 112.000/h (×2,5) | ~6 jours | **bloqués : montagne sacrée, prix** |
+| SACRED GATE | 600.000 | ROOT GATE (ok) ; 30 % -> 2 M en main | zone 5 : Sacred Circle (rendement ×4,2), SUNSTONE | à mesurer | - | automatique quand le budget l'accepte (`gate_check`) |
+| Forge sacrée (3 compétences) | 6.000.000 + 300 SUNSTONE chacune | montagne sacrée | versions sacrées de SLASH, GIANT, METEOR | - | - | **bloquée : montagne sacrée** |
+| WORKBENCH 4 | 150 bois, 60 sable, 30 soie, 10 résine | sable 19/60 | recettes de niveau 4 | indirect | - | matières seulement (sable) |
+| ENCHANTING TABLE 3 | - | - | - | - | - | en construction (fin ~10:56) |
+| NEST 2 | 60 bois, 60 plumes, 40 feuilles | plumes, feuilles | éclosion 8 h | indirect | - | plus tard |
+
+**Achats faits** : convoyeur 15-16 commandé (seul paquet sous 2 h) ; défi de Pip (1.000). Rien d'autre ne se rembourse en
+moins de 2 h. **Débloquer** : volcan = comprendre le retrait de 07:35 (Obsidian Shelf) puis lever la liste noire ;
+montagne sacrée = SACRED GATE (2 M en main avec la règle des 30 %, ou exception d'Alix).
+
+**Incident 10:32** : faux positif de l'anti-triche. À la fin du défi, le jeu (client, `chalEnd`) remet le sac d'avant le
+défi ; DVM a compté les 4.724 cristaux du défi comme retirés. Corrigé (ac-18 : 10 s de grâce après le défi) ; DVM
+bloqué en attendant l'accord d'Alix.
+
 ## 2026-12-17 21:05 : DVM v2, mode argent, WICKER BASKET
 
 **Gain mesuré de l'analyse de 16:00** : BUCKET + GLOVES : ~26.700-27.000 pièces/h au Quartz Ring (stable de 15:53
