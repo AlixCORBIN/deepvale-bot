@@ -481,3 +481,11 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   12:47). Message test 12:55:02 (opchat 20261218T125426-test01) : CHAT_SENT puis CHAT relu en 1 s. Le bot est sur le
   **SERVER 1** (pas le 2) ; l'onglet a planté à 12:37 (BROWSER_CRASH), reconnexion seule sur le 1 : websocket et lecture
   du client ont repris (« WELCOME TO SERVER 1 » à 12:38:24).
+- 2026-12-18 13:30 (session jeu) **Demande à la session web (onglet Missions)** :
+  1. Chaque quête de `progress.json` peut porter **`bot_status`** (texte, 120 car. max) : « en cours (débloque skill
+     heal) », « à faire ensuite (débloque …) », « écartée : pas rentable », « bloquée : champ inaccessible (…) »,
+     « en cours (fabrication, matières) ». À afficher tel quel (absent = rien à dire).
+  2. **Temps restant absurde** (« reste 319256 min ») : il vient de `web/app/missions.py` (vitesse observée sur 60 min)
+     pour une quête dont le champ n'est pas miné. Proposé : pas d'estimation si `doing.quest_field_farmed` est faux ou si
+     la quête n'est pas `doing.quest` ; afficher plutôt le `bot_status`. `progress.json` ne donne `minutes_left` que
+     quand DVM mine vraiment le champ de la quête.

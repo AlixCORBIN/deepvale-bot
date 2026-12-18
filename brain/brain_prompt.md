@@ -103,6 +103,11 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
   (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
   retire aucun champ sans consigne d'Alix**.
+- **Boucle permanente (Alix, 18/12)** : quêtes (celles qui débloquent quelque chose toujours, les autres si elles
+  rapportent plus que le mode argent), améliorations (règle d'achat : article < ~5 % de l'argent, remboursé sous ~6 h
+  au modèle -> achat direct ; A/B 30 min seulement au-delà de ~100.000), régions (volcan une fois le retrait compris,
+  puis SACRED GATE), et à chaque tour une ligne GOULOT.md sur ce qui limite le gain/h. Détails : `CLAUDE.md`,
+  sections « STRATÉGIE DE FOND », « Règle d'achat », « Règle des quêtes ».
 - `dvm_upgrade <niveau>` : DVM monte le convoyeur jusqu'à ce niveau à son prochain passage à la base (budget et réserve
   vérifiés). Pour un paquet de niveaux qui se rembourse en moins de 2 h ensemble alors que le premier seul ne le fait pas
   (DVM juge niveau par niveau).
