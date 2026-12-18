@@ -3,6 +3,20 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-18 19:22 : VOLCAN, gain réel sur 1 h (exception autorisée par le dev)
+
+- **18:21:40 -> 19:22:13 (60,5 min), mode argent, Obsidian Shelf tout du long** : pièces gagnées au total
+  2.362.934 -> 2.846.575, soit **+483.641, ~480.000 pièces/h**. Comparaison : Quartz Cavern ~150.000/h (MAPLE
+  PICKAXE, ancien sac), heure mixte quêtes/champs normaux 16:47-17:46 ~219.000/h. Gain réel du volcan : **~×2,2 à ×3**
+  selon la référence. Comprend un redémarrage préventif du navigateur (18:35, 34 s) et les retraits ci-dessous.
+- Retraits du serveur (bug connu, accepté) : **6 en 1 h** (18:25, 18:27, 18:34, 18:39, 18:43, 18:46 ; aucun depuis),
+  **1.452 cristaux** retirés du compteur (1.443 du sac), surtout violets, environ 0,3 % du gain de l'heure en valeur.
+- Navigation : aucun blocage à l'Obsidian Shelf pendant l'heure (pas de DVM_RETRY). Mesure DVM : 141 pièces/s,
+  10,1 cristaux/case, trajet 12 s ; Charred Grove et Pyrite Steps 91/s prévus (non mesurés). Si l'Obsidian bloque, le
+  superviseur l'écarte 2 h et le mode argent passe au meilleur suivant (Charred ou Pyrite).
+- Routine dépenses 18:45 : convoyeur 22 commandé ; FORGE BARREL (sac 100.000, remboursement ~4 h) toujours bloqué par
+  sa boutique non gérée : **prochain goulot à traiter**.
+
 ## 2026-12-18 17:55 : volcan et sac, mesures
 
 - **HIKER'S PACK** acheté à 16:43 par la routine dépenses (sac 3.694 -> 8.763 ; SCAVENGER POUCH fabriquée juste avant).
