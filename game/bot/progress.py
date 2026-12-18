@@ -176,6 +176,21 @@ class ProgressWriter(threading.Thread):
         elif "minutes_left" in doing:
             doing["eta_source"] = "modèle DVM"
 
+    def add_bot_status(self, data):
+        """Statut décidé par le superviseur (bridge/quest_status.json, moins de 30 min) : « en cours (débloque …) »,
+        « écartée : pas rentable », « bloquée : champ inaccessible (…) ». Hors quête suivie, pas d'estimation de temps."""
+        try:
+            qs = json.load(open(os.path.join(self.bridge, "quest_status.json"), encoding="utf-8"))
+            fresh = time.time() - time.mktime(time.strptime(qs["ts"], "%Y-%m-%dT%H:%M:%S")) < 1800
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        if not fresh:
+            return
+        st = {name(k): str(v)[:120] for k, v in (qs.get("quests") or {}).items()}
+        for q in data.get("quests") or []:
+            if q.get("name") in st:
+                q["bot_status"] = st[q["name"]]
+
     def step(self):
         raw = self.cdp.eval(EXPR)
         if not raw:
@@ -183,6 +198,7 @@ class ProgressWriter(threading.Thread):
         st = self._state()
         data = build(json.loads(raw), st.get("done"), st.get("skills"), st.get("last_skill"))
         self.measured_eta(data["doing"], time.time())
+        self.add_bot_status(data)
         if data["skills"] != st.get("skills") or data["last_skill"] != st.get("last_skill"):
             st["skills"], st["last_skill"] = data["skills"], data["last_skill"]
             self._save_state(st)

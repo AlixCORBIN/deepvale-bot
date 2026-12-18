@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-18"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-19"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -577,9 +577,16 @@ class Supervisor:
                 return
             goal = plan.get("goal") or {}
             rest = [r for r in (plan.get("rest") or []) if isinstance(r, dict)]
-            # Une quête qui ne peut pas être finie par DVM (objectif sans champ, champ écarté) ne passe pas devant.
-            unreachable = [r.get("field") for r in rest if not self.field_ok(r.get("field"), now)]
-            if unreachable or not rest:
+            self.quest_side_goals(plan, now)          # fabriquer / boire : commandés à DVM, ils ne bloquent plus
+            mine = [r for r in rest if r.get("t") == "mine"]
+            # Un objectif de minage dans un champ que DVM ne peut pas atteindre (écarté, liste noire) : quête bloquée.
+            unreachable = [r.get("field") for r in mine if not self.field_ok(r.get("field"), now)]
+            unlocks = plan.get("unlocks") or {}
+            if unlocks and not unreachable:
+                # Règle d'Alix (18/12) : une quête qui débloque quelque chose (compétence, zone, recette, PNJ, bâtiment,
+                # suite de la chaîne) se fait même si sa récompense en pièces seule n'est pas rentable.
+                quest_h, v = float("inf"), {"money": None, "why": "débloque " + ", ".join(f"{k} {w}" for k, w in unlocks.items())}
+            elif unreachable or not mine:
                 quest_h = 0
                 v = {"money": None}
             else:
@@ -593,8 +600,9 @@ class Supervisor:
                     return
                 quest_h = v["quest"]
             if v.get("money") is None:
-                v["money"] = float("inf")
+                v["money"] = 0 if quest_h == float("inf") else float("inf")
             better = quest_h > v.get("money", 0)
+            self.write_quest_status(plan, unreachable, better, v)
             if better and not self.money_hold:
                 self.money_hold = {"quest": plan.get("quest"), "field": f}
                 self.cdp.eval("JSON.stringify(window.DVM.money(false))")
@@ -602,7 +610,8 @@ class Supervisor:
                 self.field = f
                 self._save()
                 self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
-                           why="quête > mode argent", quest_h=quest_h, money_h=v.get("money"))
+                           why=v.get("why") or "quête > mode argent",
+                           quest_h=None if quest_h == float("inf") else quest_h, money_h=v.get("money"))
             elif not better and self.money_hold:
                 self.money_hold = None
                 self.cdp.eval("JSON.stringify(window.DVM.money(true))")
@@ -613,6 +622,57 @@ class Supervisor:
             self.field = f
             self._save()
             self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"), why="replan")
+
+    def quest_side_goals(self, plan, now):
+        """Objectifs sans champ de la quête visée : fabriquer (commande à l'établi de DVM) et boire (consommable ajouté
+        aux boosts de DVM). Une commande par objet toutes les 30 min au plus."""
+        done = getattr(self, "_side_t", {})
+        self._side_t = done
+        for r in plan.get("rest") or []:
+            mat, left = r.get("mat"), int(r.get("left") or 0)
+            if not (isinstance(mat, str) and IDENT.match(mat)) or left <= 0 or now - done.get((r.get("t"), mat), 0) < 1800:
+                continue
+            try:
+                if r.get("t") == "craft" and left <= 100:
+                    self.cdp.eval(build("dvm_craft", [mat, str(left)]))
+                elif r.get("t") == "use":
+                    self.cdp.eval(f"(window.DVM.boosts = [...new Set([...(window.DVM.boosts || []), {json.dumps(mat)}])]"
+                                  f".filter(k => window.__mine.CONSUMABLES[k]), 'ok')")
+                else:
+                    continue
+            except Exception:
+                continue
+            done[(r.get("t"), mat)] = now
+            self.event("QUEST_GOAL", quest=plan.get("quest"), t=r.get("t"), mat=mat, left=left)
+
+    def write_quest_status(self, plan, unreachable, better, v):
+        """Statut de chaque quête active pour l'onglet Missions (bridge/quest_status.json)."""
+        try:
+            allq = json.loads(self.cdp.eval("window.DVM.questAll ? window.DVM.questAll() : '[]'") or "[]")
+        except Exception:
+            allq = []
+        out = {}
+        for q in allq:
+            name = str(q.get("quest") or "")[:60]
+            bad = [r.get("field") for r in q.get("rest") or [] if r.get("t") == "mine" and r.get("field") and not self.field_ok(r.get("field"))]
+            if bad:
+                st = "bloquée : champ inaccessible (" + ", ".join(bad) + ")"
+            elif name == plan.get("quest") and better:
+                st = "en cours" + (" (" + v["why"] + ")" if v.get("why") else " (rapporte plus que le mode argent)")
+            elif q.get("unlocks"):
+                st = "à faire ensuite (débloque " + ", ".join(f"{k} {w}" for k, w in q["unlocks"].items()) + ")"
+            elif not [r for r in q.get("rest") or [] if r.get("t") == "mine"]:
+                st = "en cours (fabrication, matières)"
+            else:
+                st = "écartée : pas rentable"
+            out[name] = st
+        try:
+            tmp = os.path.join(self.bridge, "quest_status.json.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "quests": out}, f, ensure_ascii=False)
+            os.replace(tmp, os.path.join(self.bridge, "quest_status.json"))
+        except OSError:
+            pass
 
     def turn_in(self, ids):
         self.money_hold = None          # quête rendue : le mode argent reprend (sauf si la suivante rapporte plus)

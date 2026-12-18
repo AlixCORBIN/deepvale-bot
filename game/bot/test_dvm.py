@@ -345,3 +345,18 @@ def test_ancien_retrait_pas_resignale_au_demarrage():
     except Exception:
         pass
     assert sup.drops_seen == 1
+
+
+def test_quete_qui_debloque_passe_avant_le_mode_argent():
+    sup, evs, d = make([])
+    sup.money = True
+    plan = {"field": "Emerald Terrace", "quest": "THE OLD RECIPE", "goal": {"t": "mine", "field": "emerald", "n": 11000},
+            "reward": 17000, "rest": [{"t": "mine", "field": "Emerald Terrace", "left": 11000},
+                                      {"t": "use", "field": None, "mat": "tonicSwift", "left": 1}],
+            "unlocks": {"skill": "heal"}}
+    sup.cdp.replies = [json.dumps(plan)]
+    sup.replan(time.time() + 10_000)
+    k = [e for e in evs if e[0] == "QUEST_FIELD"]
+    assert k and "débloque skill heal" in k[-1][1]["why"] and sup.money_hold
+    assert any(e[0] == "QUEST_GOAL" and e[1]["mat"] == "tonicSwift" for e in evs)
+    assert os.path.exists(os.path.join(d, "quest_status.json"))
