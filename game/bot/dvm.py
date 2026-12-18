@@ -849,6 +849,14 @@ class Supervisor:
                 self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
                            why=v.get("why") or "quête > mode argent",
                            quest_h=None if quest_h == float("inf") else quest_h, money_h=v.get("money"))
+            elif better and self.money_hold and f != self.field:
+                # même quête (ou la suivante), objectif suivant dans un autre champ : y aller
+                self.money_hold = {"quest": plan.get("quest"), "field": f}
+                self.cdp.eval(build("dvm_set", ["field"] + f.split()))
+                self.field = f
+                self._save()
+                self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
+                           why="objectif suivant de la quête")
             elif not better and self.money_hold:
                 self.money_hold = None
                 self.cdp.eval("JSON.stringify(window.DVM.money(true))")

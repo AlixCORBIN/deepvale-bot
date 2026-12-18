@@ -428,3 +428,14 @@ def test_aucun_gain_deux_fois_ecarte_le_champ_2h():
     sup.fail("aucun gain depuis 5 min")
     assert starts[-1] == dvm.FALLBACK_FIELD and sup.bad_fields.get("Obsidian Shelf", 0) > time.time() + 7000
     assert any(e[0] == "DVM_FIELD_BLOCKED" for e in evs)
+
+
+def test_quete_en_cours_change_de_champ():
+    sup, evs, d = make([])
+    sup.money, sup.field = True, "Quartz Ring"
+    sup.money_hold = {"quest": "LANTERN ORDER", "field": "Quartz Ring"}
+    plan = {"field": "Prism Plateau", "quest": "LANTERN ORDER", "goal": {"t": "mat", "mat": "silk", "n": 80}, "reward": 33000,
+            "rest": [{"t": "mat", "field": None, "left": 75, "mat": "silk"}], "unlocks": {"suite": "HIGHLAND MIX"}}
+    sup.cdp.replies = [json.dumps(plan)]
+    sup.replan(time.time() + 10_000)
+    assert sup.field == "Prism Plateau" and any(e[0] == "QUEST_FIELD" for e in evs)
