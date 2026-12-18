@@ -312,6 +312,11 @@ class Bot:
         if self.net is not None and time.time() - self._netstate_t > 5:
             self._netstate_t = time.time()
             write_json_atomic(os.path.join(BRIDGE, "net_state.json"), self.netstate.snapshot())
+            with self.netstate.lock:
+                adjs, self.netstate.adjs = self.netstate.adjs, []
+            for a in adjs:
+                field = (self.dvm.status or {}).get("field")
+                event("NET_ADJ", field=field, phase=(self.dvm.status or {}).get("phase"), **a)
         if time.time() - self._lb_t > 300:
             self._lb_t = time.time()
             self.write_leaderboard()

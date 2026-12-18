@@ -186,6 +186,7 @@ class NetState:
         self.tiles_by = {}        # joueur -> nombre de trames tiles (le serveur renvoie-t-il les nôtres ?)
         self.own_tiles = None     # dernières cases minées par nous : {"t", "keys", "center"} = position exacte
         self.events = []          # derniers ev (k, id, joueur)
+        self.adjs = []            # trames adj (retraits de l'anticheat du serveur), vidées par le bot
         self.self_st = 0          # st reçus pour notre propre id (le serveur renvoie-t-il notre état ?)
         self.lock = threading.Lock()
 
@@ -221,6 +222,10 @@ class NetState:
                     self._player_st(p.get("id"), p.get("st") or {})
                 self.mats = {x["nid"]: {k: x.get(k) for k in ("id", "k", "by", "at")}
                              for x in m.get("mats") or [] if "nid" in x}
+            elif t == "adj":
+                # anticheat du serveur : il retire ce qu'il n'a pas vu miner (le client fait de même)
+                self.adjs.append({"t": time.strftime("%H:%M:%S"), "rec": m.get("rec") or {}, "bag": m.get("bag") or {},
+                                  "mats": m.get("mats") or {}, "coins": m.get("coins") or 0})
             elif t == "st":
                 self._player_st(m.get("id"), m.get("s") or {})
             elif t == "join":

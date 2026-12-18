@@ -94,3 +94,9 @@ def test_joueurs_completes_par_le_client():
     assert set(names) == {"AutreBot", "metox"} and names["AutreBot"]["since_exact"] and not names["metox"]["since_exact"]
     st.sync_client([(3, "metox")])                       # parti sans trame leave vue
     assert [p["name"] for p in st.online()["players"]] == ["metox"]
+
+
+def test_trame_adj_gardee():
+    st = netwatch.NetState()
+    st.update({"t": "adj", "rec": {"purple": 86}, "bag": {"purple": 85, "green": 6}, "coins": 0})
+    assert st.adjs and st.adjs[0]["bag"] == {"purple": 85, "green": 6}
