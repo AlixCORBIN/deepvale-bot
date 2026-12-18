@@ -70,7 +70,7 @@ def test_fail_when_no_gain_for_5_min(monkeypatch):
     assert not sup.active
 
 
-def test_fail_when_mine_disappears():
+def test_tab_crash_when_mine_disappears():
     sup, evs, _ = make(["NOMINE", "NOMINE"])
     sup.active = True
     sup.poll()
@@ -78,7 +78,8 @@ def test_fail_when_mine_disappears():
     sup.no_mine_since -= dvm.NO_MINE_GRACE_S + 1
     sup.boot_t -= 301
     sup.poll()
-    assert any(k == "DVM_FAIL" for k, _ in evs)
+    assert any(k == "TAB_CRASH" for k, _ in evs)
+    assert sup.resume and not sup.active
 
 
 def test_shop_check_respects_reserve_and_share(monkeypatch, tmp_path):
@@ -371,3 +372,19 @@ def test_quete_couleur_sans_champ_faisable():
     sup.cdp.replies = [json.dumps(plan)]
     sup.replan(time.time() + 10_000)
     assert any(e[0] == "QUEST_FIELD" for e in evs) and sup.money_hold
+
+
+def test_plantage_onglet_puis_relance_auto():
+    sup, evs, d = make([])
+    sup.active, sup.field, sup.money = True, "Quartz Cavern", True
+    sup.tab_crash("window.__mine absent (ERR)")
+    assert not sup.active and sup.resume["field"] == "Quartz Cavern"
+    assert any(e[0] == "TAB_CRASH" for e in evs)
+    calls = []
+    sup.go_home = lambda: None
+    sup.start = lambda f: (calls.append(f), setattr(sup, "active", True))
+    sup.cdp.replies = [False]
+    assert not sup.try_resume(time.time() + 100)          # pas encore en jeu
+    sup.cdp.replies = [True]
+    assert sup.try_resume(time.time() + 200) and calls == ["Quartz Cavern"] and sup.resume is None
+    assert any(e[0] == "DVM_RESUMED" for e in evs)

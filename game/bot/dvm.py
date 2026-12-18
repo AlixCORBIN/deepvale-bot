@@ -10,6 +10,7 @@
   un événement réveille le brain (une fois par article et par heure).
 """
 import json
+import signal
 import os
 import re
 import time
@@ -151,6 +152,26 @@ class CDP:
         return res.get("result", {}).get("value")
 
 
+def kill_browser():
+    """Arrête proprement le processus principal de Chromium (SIGTERM) ; session.sh le relance (keep) avec le même
+    profil. Rien d'autre n'est touché."""
+    n = 0
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            args = open(f"/proc/{pid}/cmdline", "rb").read().split(b"\0")
+        except OSError:
+            continue
+        if any(a == b"--user-data-dir=/data/chromium-profile" for a in args) and not any(a.startswith(b"--type=") for a in args):
+            try:
+                os.kill(int(pid), signal.SIGTERM)
+                n += 1
+            except OSError:
+                pass
+    return n
+
+
 class Supervisor:
     def __init__(self, bridge, event, log, cdp=None):
         self.bridge, self.event, self.log = bridge, event, log
@@ -178,6 +199,10 @@ class Supervisor:
         self.t_gate = time.time()          # dernier essai d'ouverture d'une porte payante (objectif ROOT GATE)
         self.blocked = None             # raison du blocage (cristaux retirés par le serveur) : le bot se met en pause
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
+        self.resume = None              # onglet planté ou navigateur relancé : {"field", "since", "why"}, relance auto
+        self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
+        self.t_mem, self.t_restart = 0.0, 0.0
+        self.t_resume_try = 0.0
         try:
             d = json.load(open(self.flag))
             self.active, self.field = bool(d.get("active")), d.get("field")
@@ -185,6 +210,10 @@ class Supervisor:
             self.bad_fields = {k: float(v) for k, v in (d.get("bad_fields") or {}).items()
                                if k in FIELDS and isinstance(v, (int, float))}
             self.money = bool(d.get("money"))
+            r = d.get("resume")
+            if isinstance(r, dict) and r.get("field") in FIELDS:
+                self.resume = {"field": r["field"], "since": float(r.get("since") or time.time()), "why": str(r.get("why"))[:80]}
+            self.crashes = [float(t) for t in d.get("crashes") or [] if isinstance(t, (int, float))][-20:]
         except (OSError, ValueError):
             pass
 
@@ -193,7 +222,8 @@ class Supervisor:
         with open(tmp, "w") as f:
             json.dump({"active": self.active, "field": self.field, "settings": self.settings,
                        "bad_fields": {k: v for k, v in self.bad_fields.items() if v > time.time()},
-                       "money": self.money,
+                       "money": self.money, "resume": self.resume,
+                       "crashes": [t for t in self.crashes if t > time.time() - 86400],
                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
         os.replace(tmp, self.flag)
 
@@ -347,6 +377,82 @@ class Supervisor:
                    why="cristaux retirés du sac par le serveur sans vente : DVM arrêté, pas de relance sans accord d'Alix")
         self.log(f"DVM_FAIL server_rejected : {drop} (phase {phase})")
 
+    # ------------------------------------------------------------ plantage de l'onglet, relance automatique
+    def tab_crash(self, why, now=None):
+        """L'onglet du jeu a planté ou s'est rechargé (manque de mémoire du conteneur : oom_kill du cgroup, 18/12).
+        DVM est arrêté, le bot repasse par les menus (boucle vision), puis try_resume relance DVM et le mode argent
+        dès que la page est de nouveau en jeu."""
+        now = now or time.time()
+        field = self.field or FALLBACK_FIELD
+        self.save_learned()
+        self.active = False
+        self.crashes = [t for t in self.crashes if now - t < 86400] + [now]
+        if not self.resume:
+            self.resume = {"field": field, "since": now, "why": why[:80]}
+        self._save()
+        n3 = len([t for t in self.crashes if now - t < 3 * 3600])
+        self.event("TAB_CRASH", why=why[:160], field=field, crashes_3h=n3)
+        self.log(f"TAB_CRASH : {why} ; relance automatique de DVM dès le retour en jeu")
+
+    def try_resume(self, now=None):
+        """Relance DVM après un plantage ou un redémarrage du navigateur. True si DVM est reparti."""
+        now = now or time.time()
+        if not self.resume or self.active or self.blocked or os.path.exists(self.block_path()):
+            return False
+        if now - self.t_resume_try < 30:
+            return False
+        self.t_resume_try = now
+        try:
+            ok = self.cdp.eval("(() => { const M = window.__mine; return !!(M && M.state && M.NET && M.NET.live); })()")
+        except Exception:
+            return False
+        if ok is not True:
+            return False
+        r = self.resume
+        try:
+            self.go_home()
+            time.sleep(2)
+            self.start(r["field"])
+        except Exception as e:
+            self.log(f"relance après plantage ratée : {e}")
+            return False
+        down = round(now - r["since"])
+        self.resume = None
+        self._save()
+        self.event("DVM_RESUMED", field=r["field"], why=r["why"], down_s=down, money=self.money)
+        return True
+
+    def mem_check(self, st, now=None):
+        """Mémoire du conteneur (cgroup) : au-delà du seuil, redémarrage préventif du navigateur entre deux tours
+        (juste après une vente, sac presque vide). Seuil 80 %, 70 % si l'onglet a planté 2 fois en 3 h.
+        Au plus un redémarrage par heure."""
+        now = now or time.time()
+        if now - self.t_mem < 60 or now - self.t_restart < 3600:
+            return
+        self.t_mem = now
+        try:
+            cur = int(open("/sys/fs/cgroup/memory.current").read())
+            mx = open("/sys/fs/cgroup/memory.max").read().strip()
+            mx = int(mx) if mx.isdigit() else 0
+        except (OSError, ValueError):
+            return
+        if not mx:
+            return
+        pct = cur / mx
+        limit = 0.70 if len([t for t in self.crashes if now - t < 3 * 3600]) >= 2 else 0.80
+        cap = (st or {}).get("bagCap") or 0
+        between = cap and ((st or {}).get("bag") or 0) < 0.05 * cap
+        if pct < limit or not between:
+            return
+        self.t_restart = now
+        field = self.field or FALLBACK_FIELD
+        self.stop(reason="redémarrage préventif du navigateur")
+        self.resume = {"field": field, "since": now, "why": "redémarrage préventif"}
+        self._save()
+        killed = kill_browser()
+        self.event("BROWSER_RESTART", mem_pct=round(100 * pct), limit_pct=round(100 * limit), killed=killed, field=field)
+        self.log(f"BROWSER_RESTART : mémoire du conteneur {round(100 * pct)} % (seuil {round(100 * limit)} %)")
+
     def stop(self, reason="dvm_stop"):
         self.save_learned()
         try:
@@ -457,7 +563,7 @@ class Supervisor:
         if r == "NOMINE" or (isinstance(r, str) and r.startswith("ERR")):
             self.no_mine_since = self.no_mine_since or now
             if self.active and now - self.no_mine_since > NO_MINE_GRACE_S and now - self.boot_t > 300:
-                self.fail("window.__mine absent (" + r[:60] + ")")
+                self.tab_crash("window.__mine absent (" + r[:60] + ")")
             return None
         self.no_mine_since = None
         if r == "NODVM":
@@ -507,6 +613,8 @@ class Supervisor:
             self.quest_check(st)
         if self.active and self.status is st:
             self.gate_check(st, now)
+        if self.active and self.status is st:
+            self.mem_check(st, now)
         return st
 
     # ------------------------------------------------------------ objectif : portes payantes

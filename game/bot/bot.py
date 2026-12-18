@@ -805,6 +805,8 @@ class Bot:
             self.was_in_game = False
             self.location = "menu"
             event("BROWSER_CRASH")
+            if self.dvm.active:
+                self.dvm.tab_crash("page « Aw, Snap! » (onglet planté)")
             try:
                 os.makedirs("/data/screenshots/exits", exist_ok=True)
                 cv2.imwrite(f"/data/screenshots/exits/{time.strftime('%m%d_%H%M%S')}_crash.jpg", img,
@@ -1227,6 +1229,11 @@ class Bot:
             return
         if self.dvm.active:
             self.dvm_tick()
+            return
+        if self.dvm.resume and not self.paused and self.dvm.try_resume():
+            # onglet planté / navigateur relancé : DVM et le mode argent repartent seuls dès le retour en jeu
+            inp.release_all()
+            self.set_state("DVM")
             return
         if self.paused:
             img = self.grab()
