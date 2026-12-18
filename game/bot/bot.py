@@ -317,6 +317,12 @@ class Bot:
             for a in adjs:
                 field = (self.dvm.status or {}).get("field")
                 event("NET_ADJ", field=field, phase=(self.dvm.status or {}).get("phase"), **a)
+                # Règle d'Alix (18/12) : tout retrait de l'anti-triche, quelle que soit sa taille, sur un champ normal
+                # (le volcan est déjà interdit) -> arrêt immédiat, dvm_blocked, Alix prévenue (DVM_FAIL réveille le brain).
+                if any(isinstance(v, dict) and any((n or 0) > 0 for n in v.values() if isinstance(n, (int, float)))
+                       or (k in ("coins", "coinsAll") and isinstance(v, (int, float)) and v > 0) for k, v in a.items()):
+                    self.dvm.server_rejected({"adj": a, "field": field}, (self.dvm.status or {}).get("phase"))
+                    self.dvm.blocked = "server_rejected"
         if time.time() - self._lb_t > 300:
             self._lb_t = time.time()
             self.write_leaderboard()

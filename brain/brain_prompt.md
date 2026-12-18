@@ -103,6 +103,9 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
   (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
   retire aucun champ sans consigne d'Alix**.
+- **Anti-triche (Alix, 18/12, permanent)** : un champ où le serveur a retiré des cristaux reste interdit ; ne jamais
+  chercher à comprendre ou contourner l'anti-triche (aucun test). Volcan sur liste noire jusqu'à nouvel ordre d'Alix.
+  Retrait sur un champ normal : DVM s'arrête seul (dvm_blocked) ; ne jamais le relancer, prévenir Alix.
 - **Boucle permanente (Alix, 18/12)** : quêtes (celles qui débloquent quelque chose toujours, les autres si elles
   rapportent plus que le mode argent), améliorations (règle d'achat : article < ~5 % de l'argent, remboursé sous ~6 h
   au modèle -> achat direct ; A/B 30 min seulement au-delà de ~100.000), régions (volcan une fois le retrait compris,
