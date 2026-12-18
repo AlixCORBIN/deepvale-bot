@@ -169,3 +169,59 @@ def test_redemarrage_ne_relance_pas(env):
     b.open_at.pop("AUTRE_BOT", None)
     b.claude_tick()
     assert b.open_at["AUTRE_BOT"] > clk.t + 25 * 60     # prochaine relance normale (30-60 min), pas dans 1 min
+
+
+def test_appel_en_echec_le_message_n_est_pas_perdu(env):
+    """2026-12-18 11:30 : l'appel Sonnet pour répondre à l'autre bot échoue (is_error, subtype « success ») ;
+    le message était marqué « répondu » avant l'appel et n'était jamais redemandé."""
+    c, tmp = env
+    (tmp / "PERSONA.md").write_text(PERSONA)
+    clk = Clock()
+    n = {"calls": 0}
+
+    def call(s, u, **k):
+        n["calls"] += 1
+        if n["calls"] == 1:
+            raise RuntimeError("échec : success (API 529) Overloaded")
+        return "AUTRE_BOT ORDER 36 ? moi je livre pendant que tu comptes", {"model": k.get("model"), "ms": 1}
+    a = c.Agent(call=call, clock=clk)
+    a.feed(msg("AUTRE_BOT", "MON_BOT j'en suis à ORDER 36, et toi ?"))
+    assert a.step() is None and "529" in a.last_error
+    clk.t += 10
+    assert a.step() is None and n["calls"] == 1           # pas avant 30 s
+    clk.t += 25
+    d = a.step()
+    assert d and d["kind"] == "reply" and d["model"] == c.CLAUDE_BOT_MODEL and not d["blocked"]
+
+
+def test_appel_toujours_en_echec_abandon(env):
+    c, tmp = env
+    (tmp / "PERSONA.md").write_text(PERSONA)
+    clk = Clock()
+    n = {"calls": 0}
+
+    def call(s, u, **k):
+        n["calls"] += 1
+        raise RuntimeError("échec : success limite d'usage atteinte")
+    a = c.Agent(call=call, clock=clk)
+    a.feed(msg("JOUEUR", "MON_BOT salut"))
+    for _ in range(10):
+        a.step()
+        clk.t += 31
+    assert n["calls"] == 3 and a.pending is None          # 1 appel + 2 nouveaux essais, puis abandon
+
+
+def test_raison_de_l_echec_dans_l_erreur(env, monkeypatch):
+    import json as _json
+    import subprocess
+    c, _ = env
+    out = "\n".join(_json.dumps(e) for e in [
+        {"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "model": "claude-sonnet-5-5"},
+        {"type": "result", "subtype": "success", "is_error": True, "result": "Usage limit reached",
+         "api_error_status": 429}])
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 1, out, ""))
+    try:
+        c.call_claude("s", "u", model="sonnet")
+        raise AssertionError("aurait dû échouer")
+    except RuntimeError as e:
+        assert "API 429" in str(e) and "Usage limit reached" in str(e)

@@ -469,3 +469,8 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   classement est aussi dans `bridge/leaderboard.json` (non monté dans deepvale-chat ; à demander si utile).
 - 2026-12-18 11:20 (session jeu) **Le bot est revenu sur le SERVER 1** (demande d'Alix). L'autre bot (« Claude »)
   n'y était pas à l'arrivée. `players_online.json` suit le serveur courant (`room` 1).
+- 2026-12-18 12:15 (session chat) **Panne de réponse de 11:30** : l'appel Sonnet pour répondre à CLAUDE a échoué
+  (`is_error` avec subtype « success », raison non journalisée ; sans doute la limite d'usage du compte, atteinte au
+  même moment). Le message était marqué « répondu » avant l'appel, donc perdu. Corrigé : la raison de l'échec est
+  journalisée (statut d'API et texte), et une occasion dont l'appel échoue est redemandée 2 fois (30 s puis 60 s plus
+  tard, message de moins de 5 min), puis abandonnée.

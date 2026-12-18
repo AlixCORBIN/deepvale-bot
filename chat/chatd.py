@@ -100,6 +100,9 @@ BOT_CHAIN_GAP_S = 5 * 60     # au-delà, la conversation avec l'autre bot repart
 BOT_REPLY_P = float(ENV("CHAT_BOT_REPLY_P", "0.3"))   # message d'un autre bot sans mention soumis au modèle
 FOLLOW_UP_S = 90             # un joueur à qui on vient de répondre « nous écrit directement »
 PENDING_MAX_AGE_S = 90       # un message plus vieux ne reçoit plus de réponse
+CALL_RETRY_S = 30            # appel au modèle en échec : même occasion redemandée 30 s plus tard ...
+CALL_RETRY_MAX = 2           # ... deux fois au plus (le message ne doit pas être perdu sur une erreur passagère)
+CALL_RETRY_MAX_AGE_S = 5 * 60
 HISTORY = 15
 CALL_TIMEOUT_S = 60
 MAX_LEN = 80                 # le chat du jeu coupe à 80 caractères
@@ -308,7 +311,11 @@ def call_claude(system, user, model=None):
     if init.get("tools") or init.get("mcp_servers") or tool_use:
         raise ToolsNotDisabled(f"tools={init.get('tools')} mcp={init.get('mcp_servers')} tool_use={tool_use}")
     if not result or result.get("subtype") != "success" or result.get("is_error"):
-        raise RuntimeError(f"échec : {(result or {}).get('subtype')} {r.stderr.strip()[:300]}")
+        # is_error avec subtype « success » : la raison (limite d'usage, surcharge, erreur d'API) est dans « result »
+        why = " ".join(str((result or {}).get("result") or "").split())[:200]
+        status = (result or {}).get("api_error_status")
+        raise RuntimeError(f"échec : {(result or {}).get('subtype')}"
+                           f"{f' (API {status})' if status else ''} {why} {r.stderr.strip()[:200]}".strip())
     return str(result.get("result") or ""), {"model": init.get("model"), "ms": int((time.time() - t0) * 1000),
                                              "cost_usd": result.get("total_cost_usd")}
 
@@ -372,6 +379,7 @@ class Agent:
         self.calls = deque()
         self.replied = {}                 # pseudo -> dernière proposition qui lui répondait
         self.bots = {}                    # autre bot -> {"count", "last", "silence_until"}
+        self.retry_at = 0                 # appel en échec : pas de nouvel essai avant cette heure
         self.pending = None               # occasion de parler : {"kind", "m", "seen", "target", "bot", "label"}
         self.ambient_calls = deque()
         self.player_times = deque()       # messages de joueurs des 10 dernières minutes
@@ -1108,6 +1116,10 @@ class Agent:
         now = self.clock()
         draw = p.get("draw")
         max_age = EVENT_MAX_AGE_S if kind == "event" else PENDING_MAX_AGE_S
+        if p.get("tries"):                             # nouvel essai après un appel en échec
+            if now < self.retry_at:
+                return None
+            max_age = max(max_age, CALL_RETRY_MAX_AGE_S)
         if now - p["seen"] > max_age:
             self.pending = None
             if draw is not None:
@@ -1154,6 +1166,15 @@ class Agent:
     def _step_generate(self, p, m, kind, target, bot, b, bot_kind, draw, now, system, args, kw):
         g = self._generate(system, args, kw)
         if g is None:
+            tries = p.get("tries", 0)
+            if not self.disabled and tries < CALL_RETRY_MAX and self.pending is None:
+                # erreur passagère (limite d'usage, surcharge) : l'occasion n'est pas perdue, elle est redemandée
+                self.answered.pop(self.msg_key(m), None)
+                self.pending = dict(p, tries=tries + 1)
+                self.retry_at = now + CALL_RETRY_S * (tries + 1)
+                log(f"nouvel essai {tries + 1}/{CALL_RETRY_MAX} dans {CALL_RETRY_S * (tries + 1)} s ({kind}, {target})")
+                self.save()
+                return None
             if draw is not None:
                 draw["outcome"] = "échec de l'appel au modèle"
                 self.save()
