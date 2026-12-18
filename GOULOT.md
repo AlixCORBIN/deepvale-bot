@@ -3,6 +3,15 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-18 11:40 : MAPLE PICKAXE, mesure AVANT achat (en cours)
+
+Mode argent, STONE PICKAXE, CHALLENGE CHARM (record 4.724), convoyeur 16, SERVER 1. 11:14:04 -> 11:39:07 (25 min) :
+908.470 -> 943.206 pièces, soit +34.736 net (~83.000/h). Le budget DVM indique 23.500 dépensés dans l'heure (potions et
+fabrications ?), à vérifier : si la dépense tombe dans la fenêtre, le brut est d'environ 58.000, soit ~139.000/h.
+Prévu par le modèle : 32,7 -> 37,4 pièces/s (118.000-135.000/h). Champs choisis : Bamboo Grove, puis Quartz Cavern.
+Pas encore acheté : le mode argent a bu 2 des 4 GREEN EXTRACT réservés (refaire `dvm_fortool maplePick`). Ensuite :
+`dvm_buy maplePick`, puis 30 min de mesure APRÈS dans les mêmes conditions.
+
 ## 2026-12-18 10:40 : état des achats rentables (demande d'Alix, ~886.000 pièces)
 
 Méthode : chaque article non acheté essayé dans le modèle du jeu (DVM.status().coinsPerS, mêmes formules que le jeu,
