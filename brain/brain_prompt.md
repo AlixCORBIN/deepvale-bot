@@ -100,7 +100,9 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
 - **DVM v2 (ac-10, 2026-12-17)** : `dvm_money on|off` (mode argent : équipement, charms, potions et champ choisis
   par DVM avec les formules du jeu ; garde son état après une réinjection) ; `dvm_money_preview` (ce qu'il
   choisirait, sans rien changer : `lastSetup` dans `bridge/dvm.json`) ; `dvm_fields` (pièces/s par champ) ;
-  `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). Réglages en plus pour `dvm_set` : `chaseMeteor`, `aimLoss`
+  `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
+  (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
+  retire aucun champ sans consigne d'Alix**. Réglages en plus pour `dvm_set` : `chaseMeteor`, `aimLoss`
   (0-0,2), `flameW` (0-20), `potionHorizon` (60-7200 s), `benchVisit` (0-300 s), `chalStock` (0-5), `chalCharms`,
   `boosts <id> <id>…` (filtré sur les consommables du jeu). `dvm_challenge` : **refusé sans l'accord d'Alix**.
 - **Budget (règle d'Alix, permanente)** : 30 % de l'argent par achat, 30 % par heure toutes dépenses confondues,
