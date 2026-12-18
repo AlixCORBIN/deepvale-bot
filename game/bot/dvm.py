@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-22"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-23"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -506,7 +506,12 @@ class Supervisor:
                                            -((o.get("gain_h") or 0) / max(1, o.get("cost") or 1))))
         override = os.path.exists(os.path.join(self.bridge, "control", "operator_override"))
         bought, craft_for, notes = [], None, []
+        gates = {"eggs": False, "draw": False}
         for o in rank:
+            k = o.get("kind")
+            if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
+                o["décision"] = self.spend_special(o, gates, override)
+                continue
             if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= 6)):
                 o["décision"] = "pas rentable"
                 continue
@@ -549,6 +554,12 @@ class Supervisor:
             o["décision"] = "acheté" if r == "ok" else f"achat raté : {r}"[:100]
             if r == "ok":
                 bought.append(o)
+        # tirages et œufs : DVM les fait à la base, seulement si l'espérance est rentable (plafond 10 %/h de DVM.canSpend)
+        try:
+            self.cdp.eval(f"(window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = {RESERVE if gates['draw'] else 0}, "
+                          f"window.DVM.enchMax = 20, 'ok')")
+        except Exception:
+            pass
         rec = {"t": now, "ts": time.strftime("%Y-%m-%d %H:%M"), "coins": d.get("coins"), "coinsAll": d.get("coinsAll"),
                "base_h": round((d.get("base_s") or 0) * 3600), "bought": [o["id"] for o in bought], "craft_for": craft_for}
         real = None
@@ -561,6 +572,30 @@ class Supervisor:
             json.dump(rec, f, ensure_ascii=False)
         os.replace(tmp, last_p)
         self.event("SPEND_ROUTINE", bought=rec["bought"], craft_for=craft_for, real_h=real, coins=d.get("coins"))
+
+    @staticmethod
+    def spend_special(o, gates, override):
+        """Multiplicateurs à espérance (règle d'Alix du 18/12) : décision sans achat direct."""
+        k, why, pb = o.get("kind"), o.get("why"), o.get("payback_h")
+        if k == "erreur":
+            return "calcul impossible : " + str(o.get("name"))[:80]
+        if k == "forge":
+            return "objectif long terme : accord d'Alix requis (montant)"
+        if k == "bâtiment":
+            return str(why or "matières manquantes : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in o.get("missing") or []))[:100]
+        if k == "fusion":
+            return "fusions faites par DVM à la table (gratuites)" if not why else str(why)
+        hatch = 0
+        if k == "oeuf":
+            import re as _re
+            m = _re.search(r"couvaison (\d+) h", str(o.get("name")))
+            hatch = int(m.group(1)) if m else 0
+        if pb is None or pb - hatch > 6:
+            return "pas rentable (espérance)"
+        if override:
+            return "consigne d'opérateur en cours : pas d'achat"
+        gates["eggs" if k == "oeuf" else "draw"] = True
+        return ("autorisé : DVM achète au passage à la base" if not why else "autorisé, en attente : " + str(why)[:70])
 
     def write_spend_report(self, rec, rank, last, notes):
         fr = lambda n: f"{int(n):,}".replace(",", ".") if isinstance(n, (int, float)) else "—"

@@ -461,3 +461,12 @@ def test_retrait_au_volcan_compte_sans_bloquer():
     assert sup.volcano_recent("Quartz Ring", time.time()) is False
     sup.last_volcano_t = time.time() - 60
     assert sup.volcano_recent("Quartz Ring")      # retrait à la sauvegarde juste après le volcan
+
+
+def test_routine_multiplicateurs_selon_esperance():
+    g = {"eggs": False, "draw": False}
+    d = dvm.Supervisor.spend_special
+    assert d({"kind": "tirage", "payback_h": 40, "why": None}, g, False).startswith("pas rentable") and not g["draw"]
+    assert d({"kind": "tirage", "payback_h": 2, "why": None}, g, False).startswith("autorisé") and g["draw"]
+    assert d({"kind": "oeuf", "name": "ŒUF DU NID (couvaison 24 h)", "payback_h": 27, "why": None}, g, False).startswith("autorisé") and g["eggs"]
+    assert d({"kind": "forge", "payback_h": 5}, g, False).startswith("objectif")
