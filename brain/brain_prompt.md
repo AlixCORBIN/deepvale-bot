@@ -103,6 +103,9 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
   (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
   retire aucun champ sans consigne d'Alix**.
+- `dvm_upgrade <niveau>` : DVM monte le convoyeur jusqu'à ce niveau à son prochain passage à la base (budget et réserve
+  vérifiés). Pour un paquet de niveaux qui se rembourse en moins de 2 h ensemble alors que le premier seul ne le fait pas
+  (DVM juge niveau par niveau).
 - **Objectif d'Alix (18/12)** : grind pour monter au TOP MINERS (`bridge/leaderboard.json`, mis à jour toutes les
   5 min : rang, 1er, écarts). **À chaque réveil PERIODIC, si la dernière ligne « TOP » de SUIVI.md date de plus d'une
   heure**, ajoute une ligne dans SUIVI.md : argent, pièces/h (depuis la ligne précédente, quêtes à part), rang, écart

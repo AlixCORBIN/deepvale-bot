@@ -20,7 +20,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-16"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-17"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -96,6 +96,8 @@ def build(op, args):
         return "window.DVM ? window.DVM.status() : 'NODVM'"
     if op == "dvm_upgrade" and not args:
         return "window.DVM && window.DVM.upgrade(), 'ok'"
+    if op == "dvm_upgrade" and len(args) == 1 and args[0].isdigit() and 1 <= int(args[0]) <= 30:
+        return f"(window.DVM.upTo = {int(args[0])}, 'ok')"      # fait par DVM à son prochain passage à la base
     if op == "dvm_set" and args and args[0] == "boosts":
         val = parse_value("boosts", args[1:])
         return f"(window.DVM.boosts = {J(val)}.filter(k => window.__mine.CONSUMABLES[k]), JSON.stringify(window.DVM.boosts))"

@@ -327,3 +327,10 @@ def test_banfields_exclut_quete_et_depart():
                                    "rest": [{"field": "Pyrite Steps", "left": 100}]})]
     sup.replan(time.time() + 10_000)
     assert not any(k == "QUEST_FIELD" for k, _ in evs) and sup.money_hold is None
+
+
+def test_dvm_upgrade_niveau_vise():
+    assert dvm.build("dvm_upgrade", ["16"]) == "(window.DVM.upTo = 16, 'ok')"
+    for bad in (["0"], ["31"], ["16;x"], ["16", "17"]):
+        with pytest.raises(ValueError):
+            dvm.build("dvm_upgrade", bad)
