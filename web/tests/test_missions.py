@@ -95,3 +95,34 @@ def test_resume_agent_chat(client):
     s = chatctx.build(client.bridge)
     assert s["quest"] == {"name": "THE BIG ORDER", "giver": "FLINT", "done": 1400, "goal": 2200}
     assert s["skills"] == ["SLASH", "SHOCK"] and s["last_quest_done"] == "PRISM PICKER" and s["quests_done"] == 2
+
+
+def test_joueurs_en_ligne(client, tmp_path):
+    import time
+    from app import online
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    (client.bridge / "players_online.json").write_text(json.dumps({
+        "ts": ts, "server": "SERVER 2",
+        "players": [{"name": "MON_BOT", "me": True}, {"name": "AUTRE_BOT"}, "JOUEUR", {"name": "<img src=x>"},
+                    {"name": "x" * 30}, "JOUEUR"]}))
+    o = online.load(client.bridge)
+    assert o["server"] == "SERVER 2" and o["stale"] is False and o["count"] == 3
+    assert o["players"] == [{"name": "MON_BOT", "me": True}, {"name": "AUTRE_BOT", "me": False},
+                            {"name": "JOUEUR", "me": False}]
+    ctx = tmp_path / "ctx"
+    ctx.mkdir()
+    online.relay(client.bridge, ctx)
+    assert json.loads((ctx / "online.json").read_text())["players"] == o["players"]
+    (client.bridge / "players_online.json").unlink()
+    assert online.load(client.bridge) == {"available": False}
+    assert online.normalize({"ts": "2020-01-01T00:00:00", "players": []})["stale"] is True
+
+
+def test_joueurs_en_ligne_format_du_jeu():
+    import time
+    from app import online
+    ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    o = online.normalize({"ts": ts, "room": 2, "you": 20, "live": True,
+                          "players": [{"id": 20, "name": "MON_BOT"}, {"id": 7, "name": "AUTRE_BOT", "color": "#fff"}]})
+    assert o["server"] == "SERVER 2" and o["players"] == [{"name": "MON_BOT", "me": True}, {"name": "AUTRE_BOT", "me": False}]
+    assert online.normalize({"ts": ts, "room": 2, "players": [], "live": False})["stale"] is True

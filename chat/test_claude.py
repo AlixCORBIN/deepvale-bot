@@ -124,3 +124,48 @@ def test_prompt_claude(env):
     o = c.prompt.user_prompt("MON_BOT", [], msg("AUTRE_BOT", ""), "claude", 1, 12, kind="bot_open",
                              target_name="AUTRE_BOT", claude_bots=["AUTRE_BOT"])
     assert "c'est toi qui relances AUTRE_BOT" in o and "<chat>\n[" not in o.split("relances")[1]
+
+
+def test_liste_des_joueurs_en_ligne(env):
+    import json
+    c, tmp = env
+    c.ONLINE = str(tmp / "online.json")
+    a, clk = agent(c, tmp, ["AUTRE_BOT " + x for x in ["pomme girafe", "volcan sardine", "piano tracteur"]])
+
+    def online(*names, age=0):
+        (tmp / "online.json").write_text(json.dumps({"available": True, "ts": c.now_iso(clk.t - age),
+                                                     "players": [{"name": n, "me": n == "MON_BOT"} for n in names]}))
+    # en ligne sans avoir parlé : la discussion part une minute plus tard
+    online("MON_BOT", "AUTRE_BOT", "JOUEUR")
+    a.claude_tick()
+    assert a.pending is None and a.claude_online["AUTRE_BOT"] is True
+    clk.t += 61
+    online("MON_BOT", "AUTRE_BOT", "JOUEUR")
+    a.claude_tick()
+    assert a.step()["kind"] == "bot_open"
+    # plus dans la liste : aucune relance, même s'il a parlé il y a peu
+    clk.t += 3600
+    a.claude_talk.clear()
+    online("MON_BOT", "JOUEUR")
+    a.feed(msg("AUTRE_BOT", "je mine"))
+    a.open_at["AUTRE_BOT"] = clk.t
+    a.claude_tick()
+    assert a.pending is None and a.claude_online["AUTRE_BOT"] is False
+    # liste périmée (bot arrêté) : ignorée, retour aux messages vus
+    online("MON_BOT", age=300)
+    assert a.online() is None
+
+
+def test_redemarrage_ne_relance_pas(env):
+    import json
+    c, tmp = env
+    c.ONLINE = str(tmp / "online.json")
+    a, clk = agent(c, tmp, ["AUTRE_BOT pomme girafe"])
+    (tmp / "online.json").write_text(json.dumps({"available": True, "ts": c.now_iso(clk.t),
+                                                 "players": [{"name": "AUTRE_BOT"}]}))
+    a.claude_tick()
+    a.save()
+    b = c.Agent(call=a.call, clock=clk)                 # redémarrage de l'agent : il était déjà en ligne
+    b.open_at.pop("AUTRE_BOT", None)
+    b.claude_tick()
+    assert b.open_at["AUTRE_BOT"] > clk.t + 25 * 60     # prochaine relance normale (30-60 min), pas dans 1 min

@@ -9,7 +9,7 @@ export const state = {
   detections: null, frameV: null, frameAt: null, csrf: null, selectedRun: null,
 };
 const $ = id => document.getElementById(id);
-const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [], chatagent: [], missions: [] };
+const hooks = { status: [], flags: [], thread: [], brain: [], docs: [], events: [], chatagent: [], missions: [], online: [] };
 export const on = (k, f) => hooks[k].push(f);
 const fire = (k, ...a) => hooks[k].forEach(f => f(...a));
 
@@ -190,6 +190,20 @@ function renderEvents() {
 $("evfilter").addEventListener("input", renderEvents);
 state.renderChat = renderEvents;
 
+/* Joueurs en ligne (bridge/players_online.json) : pseudos du jeu, donnée non fiable, textContent uniquement. */
+function renderOnline() {
+  const box = clear($("online"));
+  const o = state.online;
+  if (!o || !o.available) { box.appendChild(h("p", { class: "online__meta da-mono-sm", text: "Joueurs en ligne : en attente des données du jeu." })); return; }
+  const when = o.ts ? `, à ${hhmmss(o.ts)}` : "";
+  box.appendChild(h("p", { class: "online__meta da-mono-sm" + (o.stale ? " online__meta--stale" : ""),
+    text: `En ligne${o.server ? ` sur ${o.server}` : ""} : ${o.count}${when}${o.stale ? " (liste périmée, le bot est sans doute arrêté)" : ""}` }));
+  const bots = new Set(((state.chatagent && state.chatagent.agent && state.chatagent.agent.other_bot_names) || []).map(x => x.toUpperCase()));
+  box.appendChild(h("ul", { class: "online__list" }, ...o.players.map(p => h("li", { class: "da-tag" + (p.me ? " da-tag--accent" : "") },
+    p.name + (p.me ? " (nous)" : bots.has(p.name.toUpperCase()) ? " (bot)" : "")))));
+}
+renderOnline();
+
 function renderLog() {
   const box = $("logbox");
   const atBottom = box.parentElement.scrollTop + box.parentElement.clientHeight >= box.parentElement.scrollHeight - 30;
@@ -285,8 +299,9 @@ function connect() {
   es.addEventListener("detections", J(d => { state.detections = d; drawDetections(); }));
   es.addEventListener("flags", J(d => { state.flags = d; renderBrainFacts(); fire("flags"); }));
   es.addEventListener("thread", J(d => { state.thread = d; fire("thread"); }));
-  es.addEventListener("chatagent", J(d => { state.chatagent = d; fire("chatagent"); }));
+  es.addEventListener("chatagent", J(d => { state.chatagent = d; fire("chatagent"); renderOnline(); }));
   es.addEventListener("missions", J(d => { state.missions = d; fire("missions"); }));
+  es.addEventListener("online", J(d => { state.online = d; renderOnline(); fire("online"); }));
   es.addEventListener("brain", J(d => {
     state.brain = d; renderBrainFacts(); fire("brain");
     if (currentTab() === "brain") renderBrain();

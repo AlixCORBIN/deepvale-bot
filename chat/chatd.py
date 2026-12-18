@@ -93,6 +93,8 @@ CLAUDE_SILENCE_S = 10 * 60
 CLAUDE_OPEN_GAP_S = (30 * 60, 60 * 60)   # relance de la discussion s'ils ne se sont pas parlé depuis 30 à 60 min
 CLAUDE_SEEN_S = 60 * 60      # l'autre bot est « là » s'il a parlé ou rejoint le serveur depuis moins d'une heure
 ARRIVAL_OPEN_S = 60          # en arrivant sur le serveur : ouverture après 1 min
+ONLINE = ENV("CHAT_ONLINE", "/chat_ctx/online.json")   # joueurs en ligne, relayés par deepvale-web
+ONLINE_MAX_AGE_S = 120       # liste plus vieille : ignorée (bot arrêté), on revient aux messages vus
 FORMULAS_MAX = 50            # dernières réponses gardées : aucune formule n'est reprise
 BOT_CHAIN_GAP_S = 5 * 60     # au-delà, la conversation avec l'autre bot repart de zéro
 BOT_REPLY_P = float(ENV("CHAT_BOT_REPLY_P", "0.3"))   # message d'un autre bot sans mention soumis au modèle
@@ -390,6 +392,8 @@ class Agent:
         self.claude_talk = {}             # autre bot Claude -> dernier échange (lui vers nous, ou nous vers lui)
         self.open_at = {}                 # autre bot Claude -> heure prévue de la prochaine ouverture
         self.call_model = None            # modèle de l'appel en cours (Sonnet avec l'autre bot Claude)
+        self._online = (None, None)       # (signature du fichier, données)
+        self.claude_online = {}           # autre bot Claude -> True / False selon la liste des joueurs en ligne
         self.seen_msgs = deque(maxlen=500)   # messages lus (vérification des demandes « Répondre »)
         self.asks = deque()               # demandes en attente
         self.asks_done = {}               # id de demande -> heure (traitée une seule fois)
@@ -438,7 +442,7 @@ class Agent:
                              if isinstance(v, (int, float)) and now - v < ANSWERED_S}
             self.manual_times = deque(t for t in st.get("manual_times", []) if now - t < 3600)
             self.formulas = deque((x for x in st.get("formulas", []) if isinstance(x, str)), maxlen=FORMULAS_MAX)
-            for f in ("claude_seen", "claude_talk", "open_at"):
+            for f in ("claude_seen", "claude_talk", "open_at", "claude_online"):
                 setattr(self, f, {k: v for k, v in (st.get(f) or {}).items() if isinstance(v, (int, float))})
             self.asks_done = {k: v for k, v in (st.get("asks_done") or {}).items()
                               if isinstance(v, (int, float)) and now - v < 86400}
@@ -476,7 +480,8 @@ class Agent:
               "catchup_done": self.catchup_done, "catchup_pending": [c["player"] for c in self.catchup],
               "manual_1h": len(self.manual_times), "pseudo": PSEUDO,
               "formulas": list(self.formulas), "claude_seen": self.claude_seen, "claude_talk": self.claude_talk,
-              "open_at": self.open_at, "model_claude_bot": CLAUDE_BOT_MODEL, "asks_done": self.asks_done,
+              "open_at": self.open_at, "model_claude_bot": CLAUDE_BOT_MODEL,
+              "other_bot_names": OTHER_BOTS, "claude_online": self.claude_online, "asks_done": self.asks_done,
               "asks_pending": [a["id"] for a in self.asks]}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
@@ -630,13 +635,45 @@ class Agent:
         j = memory.repeats(text, self.players.jokes(target)) if target else None
         return (j, j) if j else None
 
+    def online(self):
+        """Pseudos en ligne (majuscules) d'après la liste relayée par deepvale-web, ou None si elle est absente,
+        illisible ou de plus de 2 min. Jamais donnée au modèle : sert seulement à savoir si l'autre bot est là."""
+        try:
+            st = os.stat(ONLINE)
+            sig = (st.st_mtime_ns, st.st_size)
+            if sig != self._online[0]:
+                with open(ONLINE, encoding="utf-8") as f:
+                    self._online = (sig, json.load(f))
+        except (OSError, ValueError):
+            self._online = (None, None)
+            return None
+        d = self._online[1]
+        if not isinstance(d, dict) or not d.get("available") or not isinstance(d.get("players"), list):
+            return None
+        t = _ts(d.get("ts"))
+        if not t or self.clock() - t > ONLINE_MAX_AGE_S:
+            return None
+        return {str(p.get("name", "")).upper() for p in d["players"] if isinstance(p, dict)}
+
     def claude_tick(self):
         """Ouverture d'une discussion avec l'autre bot Claude : en arrivant, quand il arrive, puis toutes les 30 à
         60 min sans échange, tant qu'il est là (vu depuis moins d'une heure, pas reparti)."""
         if not PSEUDO or self.pending or self.disabled:
             return
         now = self.clock()
+        on = self.online()
         for b in CLAUDE_BOTS:
+            if on is not None:                             # liste des joueurs en ligne : elle fait foi
+                here = b.upper() in on
+                if here and not self.claude_online.get(b):  # vient d'apparaître (ou nous venons d'arriver)
+                    self.open_at[b] = min(self.open_at.get(b, now + ARRIVAL_OPEN_S), now + ARRIVAL_OPEN_S)
+                    log(f"{b} est en ligne")
+                self.claude_online[b] = here
+                if here:
+                    self.claude_seen[b] = now
+                else:
+                    self.claude_seen.pop(b, None)
+                    continue
             seen = self.claude_seen.get(b)
             if not seen or now - seen > CLAUDE_SEEN_S:
                 continue

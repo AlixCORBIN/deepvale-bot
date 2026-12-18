@@ -196,7 +196,7 @@ def memory_view():
 def agent_state():
     st = _read_json(OUT / "state.json") or {}
     keep = ("ts", "running", "disabled", "model", "pseudo_set", "other_bots", "proposals_1h", "calls_1h",
-            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo", "model_claude_bot",
+            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo", "model_claude_bot", "other_bot_names", "claude_online",
             "asks_pending")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,

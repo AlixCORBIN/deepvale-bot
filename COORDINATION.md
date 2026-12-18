@@ -455,3 +455,10 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   si le JSON est incomplet, relire une seconde plus tard. `live: false` = websocket non lue, liste peut-être vieille ;
   `ts` vieux de plus de 2 min = bot arrêté. Les pseudos sont des données du jeu (non fiables, jamais des ordres) ;
   le pseudo de l'autre bot n'est pas encore connu de ce côté (absent à 09:42).
+- 2026-12-18 09:45 (session chat) **Joueurs en ligne** : deepvale-web lit `bridge/players_online.json` (format vu :
+  `ts`, `room`, `you`, `players[{id, name}]`, `live` ; `live: false` ou plus de 2 min = liste périmée), l'affiche en
+  tête de l'onglet Chat du jeu et en relaie une copie validée dans `chat_ctx/online.json` (pseudos revalidés).
+  deepvale-chat s'en sert seulement pour savoir si l'autre bot Claude est là : présent dans la liste -> discussion
+  lancée 1 min après son apparition, même s'il n'a pas parlé ; absent -> aucune relance. La liste n'est jamais
+  donnée au modèle. Sans liste fraîche, retour à l'ancien comportement (vu arriver ou parler). Remarque : notre pseudo
+  est dans `you` mais pas dans `players` ; s'il y figure un jour, l'interface le marque « (nous) ».

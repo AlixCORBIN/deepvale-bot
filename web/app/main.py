@@ -18,7 +18,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import actions, chatagent, chatctx, missions, security
+from . import actions, chatagent, chatctx, missions, online, security
 
 BRIDGE = Path(os.environ.get("BRIDGE_DIR", "/bridge"))
 REPO = Path(os.environ.get("REPO_DIR", "/repo"))
@@ -348,6 +348,7 @@ async def stream_gen(request: Request):
             "docs": (mtime(REPO / "SUIVI.md"), mtime(REPO / "CLAUDE.md"), mtime(BRIDGE / "operator_notes.md")),
             "chatagent": chatagent.signature(),
             "missions": missions.signature(BRIDGE),
+            "online": (online.signature(BRIDGE), tick // 30),     # l'âge avance même sans nouveau fichier
         }
         for k, v in watch.items():
             if last.get(k, "∅") == v:
@@ -372,6 +373,8 @@ async def stream_gen(request: Request):
                 yield sse("chatagent", chatagent.agent_state())
             elif k == "missions":
                 yield sse("missions", missions.load(BRIDGE))
+            elif k == "online":
+                yield sse("online", online.load(BRIDGE))
         new_ev = ev_tail.new()
         if new_ev:
             yield sse("events", {"items": parse_events(new_ev)})
@@ -404,6 +407,7 @@ def get_missions():
 async def start_chat_auto():
     app.state.chat_auto = asyncio.create_task(chatagent.auto_loop())
     app.state.chat_ctx = asyncio.create_task(chatctx.loop(BRIDGE))
+    app.state.online = asyncio.create_task(online.loop(BRIDGE, chatctx.CTX))
 app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
 
