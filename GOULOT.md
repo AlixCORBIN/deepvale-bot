@@ -3,14 +3,20 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
-## 2026-12-18 11:40 : MAPLE PICKAXE, mesure AVANT achat (en cours)
+## 2026-12-18 13:10 : MAPLE PICKAXE, gain réel mesuré
 
-Mode argent, STONE PICKAXE, CHALLENGE CHARM (record 4.724), convoyeur 16, SERVER 1. 11:14:04 -> 11:39:07 (25 min) :
-908.470 -> 943.206 pièces, soit +34.736 net (~83.000/h). Le budget DVM indique 23.500 dépensés dans l'heure (potions et
-fabrications ?), à vérifier : si la dépense tombe dans la fenêtre, le brut est d'environ 58.000, soit ~139.000/h.
-Prévu par le modèle : 32,7 -> 37,4 pièces/s (118.000-135.000/h). Champs choisis : Bamboo Grove, puis Quartz Cavern.
-Pas encore acheté : le mode argent a bu 2 des 4 GREEN EXTRACT réservés (refaire `dvm_fortool maplePick`). Ensuite :
-`dvm_buy maplePick`, puis 30 min de mesure APRÈS dans les mêmes conditions.
+Conditions identiques : mode argent (Quartz Cavern surtout), CHALLENGE CHARM, convoyeur 16, SERVER 1, aucune quête
+remise dans les fenêtres.
+- **Avant** (STONE PICKAXE) : 11:14:04 -> 12:11:31 (57 min), 908.470 -> 1.022.536 : **~119.000 pièces/h** net.
+- **Achat** : `dvm_buy maplePick` à 12:23:41, 1.037.910 -> 877.910 (160.000 + matières récoltées par `dvm_fortool`).
+- **Après** (MAPLE PICKAXE) : 12:24:36 -> 12:32:53 (+25.786) puis, après le plantage de l'onglet à 12:37 et la relance,
+  12:42:03 -> 13:07:10 (+60.417) : 33 min, +86.203, soit **~155.000 pièces/h** net.
+- **Gain réel : +30 % (~+36.000/h)** contre +47 % prévus (réel = ~65 % du modèle). Remboursement **~4,4 h**.
+
+**Articles HIKING** (règle d'Alix : un par un, seulement si le gain réel le justifie). Au ratio réel / modèle mesuré
+(~0,5 à 0,65) : HIKING CAP ~+3 à 4 % (~5.000-6.000/h, 25.000, ~4-5 h) ; HIKING JACKET ~+5-6 % (~8.000-9.000/h,
+45.000, ~5-6 h) ; HIKER'S PACK au plus ~+5 % (90.000, > 10 h). Seule façon de connaître le gain réel : en acheter un
+et mesurer. Proposé : la HIKING CAP d'abord (la moins chère), 30 min de mesure, puis décision pour le JACKET.
 
 ## 2026-12-18 10:40 : état des achats rentables (demande d'Alix, ~886.000 pièces)
 
