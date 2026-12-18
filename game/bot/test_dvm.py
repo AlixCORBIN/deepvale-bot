@@ -334,3 +334,14 @@ def test_dvm_upgrade_niveau_vise():
     for bad in (["0"], ["31"], ["16;x"], ["16", "17"]):
         with pytest.raises(ValueError):
             dvm.build("dvm_upgrade", bad)
+
+
+def test_ancien_retrait_pas_resignale_au_demarrage():
+    sup, evs, _ = make([1])
+    sup.ensure = lambda: None
+    sup.start.__func__  # présent
+    try:
+        sup.start("Quartz Ring")
+    except Exception:
+        pass
+    assert sup.drops_seen == 1

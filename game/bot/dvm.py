@@ -233,6 +233,11 @@ class Supervisor:
             raise RuntimeError("DVM bloqué : cristaux retirés par le serveur ; accord d'Alix requis (bridge/control/dvm_blocked)")
         if field in self.banned():
             field = FALLBACK_FIELD
+        try:
+            # retraits déjà dans la page (ancienne injection) : déjà signalés, levés par Alix ; seuls les nouveaux comptent
+            self.drops_seen = int(self.cdp.eval("window.DVM && window.DVM.drops ? window.DVM.drops.length : 0") or 0)
+        except (TypeError, ValueError):
+            self.drops_seen = 0
         if self.cdp.eval("typeof window.__mine") != "object":
             raise RuntimeError("window.__mine absent")
         self.ensure()
