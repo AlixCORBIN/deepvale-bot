@@ -399,16 +399,32 @@ def test_routine_depenses_achete_le_rentable_et_fabrique_le_manquant():
         {"kind": "gear", "id": "hikeJacket", "name": "HIKING JACKET", "cost": 45000, "gain_h": 9000, "payback_h": 5,
          "missing": [], "why": None},
         {"kind": "gear", "id": "lavaBoots", "name": "VOLCANIC BOOTS", "cost": 400000, "gain_h": 10000, "payback_h": 40,
-         "missing": [], "why": None}]}
+         "missing": [], "why": None},
+        {"kind": "bag", "id": "barrel", "name": "FORGE BARREL", "cost": 250000, "gain_h": 69000, "payback_h": 3.6,
+         "missing": [{"k": "crate", "have": 0, "n": 2, "craft": True}], "why": "boutique non gérée (keep)"}]}
     sup.cdp.replies = [json.dumps(opts), "{}"]
     bought = []
     sup.buy = lambda i: (bought.append(i), "ok")[1]
     sup.t_spend = 0
     sup.spend_routine(time.time())
     assert bought == ["hikeJacket"]
-    assert any(e[0] == "SPEND_CRAFT" and e[1]["craft"] == {"pouch": 1} for e in evs)
+    assert [e[1]["id"] for e in evs if e[0] == "SPEND_CRAFT"] == ["pack"]
     assert "VOLCANIC BOOTS" in open(os.path.join(d, "DEPENSES.md"), encoding="utf-8").read()
     n = len(evs)
     sup.t_spend = 0
     sup.spend_routine(time.time() + 60)          # moins d'une heure : rien
     assert len(evs) == n
+
+
+def test_aucun_gain_deux_fois_ecarte_le_champ_2h():
+    sup, evs, d = make([])
+    sup.active, sup.field = True, "Obsidian Shelf"
+    starts = []
+    sup.cdp_field = lambda: "Obsidian Shelf"
+    sup.go_home = lambda: None
+    sup.start = lambda f: (starts.append(f), setattr(sup, "active", True))
+    sup.fail("aucun gain depuis 5 min")
+    assert starts == ["Obsidian Shelf"] and any(e[0] == "DVM_RETRY" for e in evs)
+    sup.fail("aucun gain depuis 5 min")
+    assert starts[-1] == dvm.FALLBACK_FIELD and sup.bad_fields.get("Obsidian Shelf", 0) > time.time() + 7000
+    assert any(e[0] == "DVM_FIELD_BLOCKED" for e in evs)

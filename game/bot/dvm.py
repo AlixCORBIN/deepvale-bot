@@ -281,6 +281,10 @@ class Supervisor:
             except ValueError:
                 self.settings.pop(k, None)
         self.load_learned(field)
+        tmp_ban = [i for i, n in FIELD_IDS.items() if self.bad_fields.get(n, 0) > time.time()]
+        if tmp_ban:
+            # champs écartés 2 h (blocage) : le mode argent ne doit pas les choisir non plus
+            self.cdp.eval(f"({json.dumps(tmp_ban)}.forEach(i => window.DVM.banned.add(i)), 'ok')")
         if self.money and not self.money_hold:
             # le mode argent choisit champ et équipement AVANT le départ (sinon le champ change en plein trajet)
             self.cdp.eval("(window.DVM.money(true), window.DVM.on || window.DVM.start(), 'ok')")
@@ -489,6 +493,11 @@ class Supervisor:
                 o["décision"] = "pas rentable"
                 continue
             miss = o.get("missing") or []
+            why = str(o.get("why") or "")
+            if why and not why.startswith("matériaux manquants"):
+                # boutique non gérée, budget, porte fermée… : rien à fabriquer tant que l'achat reste impossible
+                o["décision"] = "bloqué : " + why[:80]
+                continue
             if miss:
                 if craft_for is None and o.get("kind") in ("tool", "bag", "gear") and all(m.get("craft") for m in miss) and not override:
                     want = {m["k"]: int(m["n"]) - int(m["have"]) for m in miss
@@ -559,6 +568,13 @@ class Supervisor:
         except OSError:
             pass
 
+    def cdp_field(self):
+        try:
+            f = self.cdp.eval("window.DVM && window.DVM.field")
+            return f if f in FIELDS else None
+        except Exception:
+            return None
+
     def stop(self, reason="dvm_stop"):
         self.save_learned()
         try:
@@ -578,7 +594,9 @@ class Supervisor:
 
     def fail(self, why):
         tail = (self.status or {}).get("log", [])[-5:]
-        if ("chemin" in why) and time.time() - self.retry_t > 600 and self.field:
+        stall = "chemin" in why or "aucun gain" in why      # trajet bloqué ou cases inaccessibles (Obsidian Shelf, 16:29)
+        cur = self.cdp_field() or self.field
+        if stall and time.time() - self.retry_t > 600 and self.field:
             # Trajet bloqué (départ hors de la maison) : un nouvel essai depuis la Homestead, une fois par 10 min.
             self.retry_t = time.time()
             try:
@@ -591,9 +609,9 @@ class Supervisor:
                 return
             except Exception as e:
                 why = f"{why} ; nouvel essai raté : {e}"
-        elif "chemin" in why and self.field and self.field != FALLBACK_FIELD:
-            # Deuxième trajet bloqué en 10 min : ce champ est écarté 2 h, DVM se rabat sur un champ sûr.
-            bad = self.field
+        elif stall and cur and cur != FALLBACK_FIELD:
+            # Deuxième blocage en 10 min : ce champ est écarté 2 h (aussi pour le mode argent), DVM se rabat ailleurs.
+            bad = cur
             self.bad_fields[bad] = time.time() + 7200
             self._save()
             try:
@@ -603,7 +621,7 @@ class Supervisor:
                 self.active = False
                 self.manual_field_until = time.time() + 1800
                 self.start(FALLBACK_FIELD)
-                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160])
+                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160], until_h=2)
                 return
             except Exception as e:
                 why = f"{why} ; repli raté : {e}"
