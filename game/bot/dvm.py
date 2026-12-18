@@ -44,6 +44,10 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
             "banFields": ("fieldids",)}
 RESERVE, MAX_SHARE = 2000, 0.30
+# EXCEPTION VOLCAN (Alix, 18/12, accord du dev) : les retraits de l'anti-triche au volcan sont un bug connu, accepté ;
+# ils sont comptés (VOLCANO_LOSS, bridge/volcano_losses.jsonl), pas bloquants. Ailleurs : arrêt immédiat.
+VOLCANO_FIELDS = ("Obsidian Shelf", "Charred Grove", "Pyrite Steps")
+VOLCANO_GRACE_S = 900        # un retrait arrive à la sauvegarde : volcan s'il a été farmé dans les 15 dernières minutes
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
 
@@ -203,6 +207,7 @@ class Supervisor:
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
+        self.last_volcano_t = 0.0
         self.t_spend = time.time() - 3300   # routine dépenses : premier passage 5 min après le démarrage
         try:
             d = json.load(open(self.flag))
@@ -363,6 +368,19 @@ class Supervisor:
                 self.active = False
                 self.start(field or FALLBACK_FIELD)
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
+
+    def volcano_recent(self, field, now=None):
+        return field in VOLCANO_FIELDS or (now or time.time()) - self.last_volcano_t < VOLCANO_GRACE_S
+
+    def volcano_loss(self, adj, field):
+        """Retrait au volcan (bug connu de l'anti-triche, autorisé) : compté et journalisé, DVM continue."""
+        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "field": field, **{k: v for k, v in adj.items() if k != "t"}}
+        try:
+            with open(os.path.join(self.bridge, "volcano_losses.jsonl"), "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+        self.event("VOLCANO_LOSS", **rec)
 
     def server_rejected(self, drop, phase):
         """watchBag : cristaux retirés du sac par le serveur sans vente (journal de triche du compte côté serveur).
@@ -715,9 +733,14 @@ class Supervisor:
         drops = st.get("drops") or []
         if len(drops) < self.drops_seen:          # page réinjectée : D.drops repart de zéro
             self.drops_seen = 0
+        if st.get("field") in VOLCANO_FIELDS:
+            self.last_volcano_t = now
         if len(drops) > self.drops_seen:
             self.drops_seen = len(drops)
-            self.server_rejected(drops[-1], st.get("phase"))
+            if self.volcano_recent(st.get("field"), now):
+                self.volcano_loss({"sac": drops[-1]}, st.get("field"))
+            else:
+                self.server_rejected(drops[-1], st.get("phase"))
         tmp = os.path.join(self.bridge, "dvm.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)

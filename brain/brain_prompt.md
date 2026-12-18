@@ -103,9 +103,10 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
   (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
   retire aucun champ sans consigne d'Alix**.
-- **Anti-triche (Alix, 18/12, permanent)** : un champ où le serveur a retiré des cristaux reste interdit ; ne jamais
-  chercher à comprendre ou contourner l'anti-triche (aucun test). Volcan rouvert par Alix le 18/12 16:24 (correction du dev) ; un retrait y remet le champ en liste noire.
-  Retrait sur un champ normal : DVM s'arrête seul (dvm_blocked) ; ne jamais le relancer, prévenir Alix.
+- **Anti-triche (Alix, 18/12, permanent)** : champ normal (hors volcan) avec un retrait du serveur = DVM s'arrête seul
+  (dvm_blocked) ; ne jamais le relancer, prévenir Alix ; ne jamais chercher à comprendre ou contourner l'anti-triche.
+  **Exception volcan** (accord du dev, 18/12) : retraits au volcan acceptés, comptés dans bridge/volcano_losses.jsonl ;
+  à ton réveil périodique, écris dans SUIVI.md une ligne « Retraits volcan » (nombre et cristaux sur la dernière heure).
 - **Routine dépenses (Alix, 18/12)** : le superviseur la fait 1 fois par heure (bridge/DEPENSES.md). À ton réveil
   périodique, lis le dernier passage et écris UNE ligne SUIVI.md (argent, achats, gain réel/h). Ne refais pas les achats ;
   jamais de tirages de charms pour « essayer ». La liste noire banFields peut être vide (volcan ouvert).

@@ -449,3 +449,15 @@ def test_champ_de_quete_ecarte_rend_la_main_au_mode_argent():
     sup.cdp.replies = [json.dumps({"field": "Emerald Terrace", "quest": "THE OLD RECIPE", "rest": []}), "{}"]
     sup.replan(time.time() + 10_000)
     assert sup.money_hold is None and any(e[0] == "DVM_MONEY" for e in evs)
+
+
+def test_retrait_au_volcan_compte_sans_bloquer():
+    sup, evs, d = make([])
+    sup.active, sup.field = True, "Obsidian Shelf"
+    sup.volcano_loss({"rec": {"purple": 36}, "bag": {"purple": 35}}, "Obsidian Shelf")
+    assert sup.active and not os.path.exists(sup.block_path())
+    assert any(e[0] == "VOLCANO_LOSS" for e in evs)
+    assert "purple" in open(os.path.join(d, "volcano_losses.jsonl")).read()
+    assert sup.volcano_recent("Quartz Ring", time.time()) is False
+    sup.last_volcano_t = time.time() - 60
+    assert sup.volcano_recent("Quartz Ring")      # retrait à la sauvegarde juste après le volcan
