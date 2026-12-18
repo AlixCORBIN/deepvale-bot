@@ -102,7 +102,12 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   choisirait, sans rien changer : `lastSetup` dans `bridge/dvm.json`) ; `dvm_fields` (pièces/s par champ) ;
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
   (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; **ne la vide pas et n'en
-  retire aucun champ sans consigne d'Alix**. Réglages en plus pour `dvm_set` : `chaseMeteor`, `aimLoss`
+  retire aucun champ sans consigne d'Alix**.
+- **Objectif d'Alix (18/12)** : grind pour monter au TOP MINERS (`bridge/leaderboard.json`, mis à jour toutes les
+  5 min : rang, 1er, écarts). **À chaque réveil PERIODIC, si la dernière ligne « TOP » de SUIVI.md date de plus d'une
+  heure**, ajoute une ligne dans SUIVI.md : argent, pièces/h (depuis la ligne précédente, quêtes à part), rang, écart
+  avec le 1er, écart avec le joueur juste devant. Puis SACRED GATE (achat automatique par le superviseur quand le
+  budget l'accepte). Achats rentables : `dvm_buy` toi-même, dans le budget. Réglages en plus pour `dvm_set` : `chaseMeteor`, `aimLoss`
   (0-0,2), `flameW` (0-20), `potionHorizon` (60-7200 s), `benchVisit` (0-300 s), `chalStock` (0-5), `chalCharms`,
   `boosts <id> <id>…` (filtré sur les consommables du jeu). `dvm_challenge` : **refusé sans l'accord d'Alix**.
 - **Budget (règle d'Alix, permanente)** : 30 % de l'argent par achat, 30 % par heure toutes dépenses confondues,

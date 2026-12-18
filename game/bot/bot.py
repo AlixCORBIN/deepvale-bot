@@ -156,6 +156,7 @@ class Bot:
         self.net = None
         self._netstate_t = 0
         self._online_t = 0
+        self._lb_t = 0
         if CFG.get("cdp_port"):
             # Lecture seule des trames websocket reçues (chat, puis état du jeu) ; l'OCR du chat reste en secours.
             self.netstate = netwatch.NetState(os.path.join(BRIDGE, "net_hello.json"),
@@ -311,6 +312,9 @@ class Bot:
         if self.net is not None and time.time() - self._netstate_t > 5:
             self._netstate_t = time.time()
             write_json_atomic(os.path.join(BRIDGE, "net_state.json"), self.netstate.snapshot())
+        if time.time() - self._lb_t > 300:
+            self._lb_t = time.time()
+            self.write_leaderboard()
         if self.net is not None and time.time() - self._online_t > 30:
             self._online_t = time.time()
             try:
@@ -326,6 +330,32 @@ class Bot:
             d["you"] = d["you"] or (c or {}).get("me") or None
             d["live"] = self.net.live()
             write_json_inplace(os.path.join(BRIDGE, "players_online.json"), d)
+
+    LB_EXPR = ("(async () => { const M = window.__mine; if (!M || !M.NET || !M.NET.on) return null;"
+               " const j = await (await fetch('/api/leaderboard', {cache: 'no-store'})).json();"
+               " return JSON.stringify({me: String(M.NET.name || ''), mine: Math.floor(M.state.coinsAll || 0),"
+               " coins: (j.coins || []).slice(0, 50).map(r => [String(r.name).slice(0, 24), +r.v || 0])}); })()")
+
+    def write_leaderboard(self):
+        """TOP MINERS (objectif d'Alix, 18/12 : être 1er) : la liste que le client lit lui-même chaque minute
+        (/api/leaderboard, 12 premiers, tous serveurs, pièces gagnées au total) -> bridge/leaderboard.json."""
+        try:
+            raw = self.dvm.cdp.eval(self.LB_EXPR, timeout=20, wait=True)
+            d = json.loads(raw) if isinstance(raw, str) else None
+        except Exception:
+            d = None
+        if not d:
+            return
+        rows = d["coins"]
+        me, mine = d["me"], d["mine"]
+        above = [r for r in rows if r[0] != me and r[1] > mine]
+        rank = len(above) + 1
+        out = {"ts": now_iso(), "me": me, "coins_all": mine, "rank": rank,
+               "rank_shown": any(r[0] == me for r in rows) or rank <= len(rows),
+               "first": rows[0] if rows else None, "gap_first": (rows[0][1] - mine) if rows else None,
+               "next_above": above[-1] if above else None, "gap_next": (above[-1][1] - mine) if above else None,
+               "top": rows[:12]}
+        write_json_atomic(os.path.join(BRIDGE, "leaderboard.json"), out)
 
     def abort_reason(self):
         """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,

@@ -462,3 +462,8 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   lancée 1 min après son apparition, même s'il n'a pas parlé ; absent -> aucune relance. La liste n'est jamais
   donnée au modèle. Sans liste fraîche, retour à l'ancien comportement (vu arriver ou parler). Remarque : notre pseudo
   est dans `you` mais pas dans `players` ; s'il y figure un jour, l'interface le marque « (nous) ».
+- 2026-12-18 09:56 (session jeu) **Serveur** : essai sur le SERVER 1 à 09:50, l'autre bot n'y était pas non plus ;
+  retour sur le **SERVER 2** à 09:52 (sauvegarde identique). **Pseudo probable de l'autre bot : « Claude »** (8e du
+  TOP MINERS, 20,4 M pièces gagnées au total, vu dans `/api/leaderboard` à 09:55 ; classement commun à tous les
+  serveurs). Pour l'agent chat : comparer les pseudos de `players_online.json` sans tenir compte de la casse. Le
+  classement est aussi dans `bridge/leaderboard.json` (non monté dans deepvale-chat ; à demander si utile).
