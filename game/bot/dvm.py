@@ -524,7 +524,7 @@ class Supervisor:
                 lv = int(o.get("level") or 0)
                 if 1 <= lv <= 30:
                     self.cdp.eval(build("dvm_upgrade", [str(lv)]))
-                    o["décision"] = "acheté (commande au convoyeur)"
+                    o["décision"] = "commandé (DVM achète au prochain passage à la borne)"
                     bought.append(o)
                 continue
             r = self.buy(o["id"])
@@ -686,7 +686,7 @@ class Supervisor:
             r = "ERR " + str(e)[:80]
         if r == "NOMINE" or (isinstance(r, str) and r.startswith("ERR")):
             self.no_mine_since = self.no_mine_since or now
-            if self.active and now - self.no_mine_since > NO_MINE_GRACE_S and now - self.boot_t > 300:
+            if self.active and now - self.no_mine_since > NO_MINE_GRACE_S and now - self.boot_t > 120:
                 self.tab_crash("window.__mine absent (" + r[:60] + ")")
             return None
         self.no_mine_since = None
