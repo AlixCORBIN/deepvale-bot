@@ -17,6 +17,9 @@ remise dans les fenêtres.
 (~0,5 à 0,65) : HIKING CAP ~+3 à 4 % (~5.000-6.000/h, 25.000, ~4-5 h) ; HIKING JACKET ~+5-6 % (~8.000-9.000/h,
 45.000, ~5-6 h) ; HIKER'S PACK au plus ~+5 % (90.000, > 10 h). Seule façon de connaître le gain réel : en acheter un
 et mesurer. Proposé : la HIKING CAP d'abord (la moins chère), 30 min de mesure, puis décision pour le JACKET.
+**Pas acheté pour l'instant (13:10)** : sur des tranches de 25-30 min, les pièces/h varient de ±15 % (144.000 à
+186.000/h après la pioche : choix du champ, potions, ventes). Un gain de 3 à 6 % ne se voit pas en 30 min ; il faudrait
+au moins 2 h avant et 2 h après dans les mêmes conditions. Décision laissée à Alix.
 
 ## 2026-12-18 10:40 : état des achats rentables (demande d'Alix, ~886.000 pièces)
 
