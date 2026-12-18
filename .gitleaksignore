@@ -1,0 +1,3 @@
+# Faux positif vérifié par Alix le 18/12 : adresse bouchon en .invalid dans docker-compose.yml, pas une vraie adresse.
+d2db530107f35381c286849023967f22986db801:docker-compose.yml:email:206
+d2db530107f35381c286849023967f22986db801:docker-compose.yml:email:208
