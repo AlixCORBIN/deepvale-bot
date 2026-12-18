@@ -360,3 +360,14 @@ def test_quete_qui_debloque_passe_avant_le_mode_argent():
     assert k and "débloque skill heal" in k[-1][1]["why"] and sup.money_hold
     assert any(e[0] == "QUEST_GOAL" and e[1]["mat"] == "tonicSwift" for e in evs)
     assert os.path.exists(os.path.join(d, "quest_status.json"))
+
+
+def test_quete_couleur_sans_champ_faisable():
+    sup, evs, d = make([])
+    sup.money = True
+    plan = {"field": "Quartz Ring", "quest": "TIMBER RUN", "goal": {"t": "mat", "mat": "wood", "n": 60}, "reward": 20000,
+            "rest": [{"t": "mat", "field": None, "left": 60, "mat": "wood"}, {"t": "mine", "field": None, "left": 8600}],
+            "unlocks": {"suite": "SILK THREAD"}}
+    sup.cdp.replies = [json.dumps(plan)]
+    sup.replan(time.time() + 10_000)
+    assert any(e[0] == "QUEST_FIELD" for e in evs) and sup.money_hold

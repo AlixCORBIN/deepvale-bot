@@ -565,9 +565,11 @@ class Supervisor:
         self.t_replan = now
         try:
             plan = json.loads(self.cdp.eval("window.DVM.questPlan()") or "{}")
-        except Exception:
+        except Exception as e:
+            self.log(f"replan : questPlan illisible ({str(e)[:80]})")
             return
         f = plan.get("field")
+        self.log(f"replan : quête {plan.get('quest')} ({f}), mode argent {self.money}")
         if self.bad_fields.get(f, 0) > now or f in self.banned():
             return
         if self.money:
@@ -580,7 +582,8 @@ class Supervisor:
             self.quest_side_goals(plan, now)          # fabriquer / boire : commandés à DVM, ils ne bloquent plus
             mine = [r for r in rest if r.get("t") == "mine"]
             # Un objectif de minage dans un champ que DVM ne peut pas atteindre (écarté, liste noire) : quête bloquée.
-            unreachable = [r.get("field") for r in mine if not self.field_ok(r.get("field"), now)]
+            # (sans champ imposé = objectif de couleur : DVM choisit le champ, toujours faisable)
+            unreachable = [r.get("field") for r in mine if r.get("field") and not self.field_ok(r.get("field"), now)]
             unlocks = plan.get("unlocks") or {}
             if unlocks and not unreachable:
                 # Règle d'Alix (18/12) : une quête qui débloque quelque chose (compétence, zone, recette, PNJ, bâtiment,
