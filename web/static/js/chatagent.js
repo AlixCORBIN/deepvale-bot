@@ -4,6 +4,7 @@ import { h, btn, clear, hhmmss, ago } from "./dom.js";
 
 let c = null;
 let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null, draws = null;
+let dirInput = null, dirScope = null, dirSave = null, dirClear = null, dirNow = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
 const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage", asked: "Sur demande", bot_open: "Relance" };
 const ASK_MAX_AGE_S = 30 * 60;
@@ -113,6 +114,7 @@ function render() {
     if (!a.pseudo_set) facts.append(...fact("Attention", "CHAT_PSEUDO absent : l'agent ne répond à personne"));
     if (a.last_error) facts.append(...fact("Dernière erreur", a.last_error));
   }
+  renderDirective(s);
   renderDraws(s && s.greet);
   const auto = !!(s && s.auto);
   autoInput.checked = auto;
@@ -126,6 +128,51 @@ function render() {
   if (!items.length) list.appendChild(h("p", { class: "empty",
     text: "Aucune proposition. L'agent répond quand on le cite, commente parfois le chat, salue des arrivants et fête les exploits du bot ; le plus souvent, il se tait." }));
   renderMemory(s && s.memory);
+}
+
+/* Consigne opérateur : écrite ici, lue par l'agent seul (jamais montrée aux joueurs). */
+function renderDirective(s) {
+  const d = s && s.directive;
+  const a = (s && s.agent) || {};
+  dirInput.disabled = dirSave.disabled = dirClear.disabled = !(s && s.directive_writable);
+  dirClear.hidden = !d;
+  if (!d) { dirNow.textContent = "Aucune consigne active."; return; }
+  const scope = d.scope === "all" ? "tous les messages" : "messages à l'autre bot Claude";
+  let st = "pas encore lue par l'agent";
+  if (a.directive_id === d.id) {
+    const ap = a.directive_applied || {};
+    st = ap.opened ? `lue à ${hhmmss(ap.ts)}, discussion ouverte avec ${ap.opened}` : `lue${ap.ts ? " à " + hhmmss(ap.ts) : ""}`;
+  }
+  dirNow.textContent = `Active (${scope}, depuis ${d.set_at ? hhmmss(d.set_at) : "?"}, ${st}) : ${d.text}`;
+}
+
+async function saveDirective(text) {
+  dirSave.disabled = dirClear.disabled = true;
+  try {
+    await c.api("/api/chat/directive", { text, scope: dirScope.value });
+    c.toast(text ? "Consigne transmise à l'agent. Elle ne lève aucune limite." : "Consigne retirée.");
+    if (!text) dirInput.value = "";
+  } catch (e) {
+    c.toast(e.message, { error: true });
+  } finally { dirSave.disabled = dirClear.disabled = false; }
+}
+
+function directiveBox() {
+  dirInput = h("textarea", { id: "chatdir", maxlength: "300", rows: "2", class: "da-input",
+    placeholder: "entame la discussion avec CLAUDE, sois amical, apprends à le connaître" });
+  dirScope = h("select", { id: "chatdirscope", class: "da-input da-input--sm", "aria-label": "Portée de la consigne" },
+    h("option", { value: "claude", text: "Avec l'autre bot Claude" }), h("option", { value: "all", text: "Pour tous les messages" }));
+  dirSave = btn("Appliquer", "send", { cls: "da-btn--primary" });
+  dirClear = btn("Retirer", null);
+  dirNow = h("p", { class: "da-mono-sm directive__now" });
+  const form = h("form", { class: "directive" },
+    h("label", { for: "chatdir", class: "chat-h", text: "Consigne opérateur" }),
+    h("p", { class: "hint", text: "Ajoutée au contexte de l'agent pour ses prochains messages, jamais montrée aux joueurs. Elle ne lève aucune limite : filtre, lignes rouges, anti-boucle, rythme. Avec l'autre bot Claude en ligne, la discussion s'ouvre tout de suite." }),
+    dirInput, h("div", { class: "row-actions" }, dirScope, dirSave, dirClear), dirNow);
+  form.addEventListener("submit", (ev) => { ev.preventDefault(); saveDirective(dirInput.value.trim()); });
+  dirSave.addEventListener("click", (ev) => { ev.preventDefault(); if (dirInput.value.trim()) saveDirective(dirInput.value.trim()); });
+  dirClear.addEventListener("click", (ev) => { ev.preventDefault(); saveDirective(""); });
+  return form;
 }
 
 function renderDraws(g) {
@@ -279,6 +326,7 @@ export function init(ctx) {
     h("h3", { id: "t-chatagent", class: "chat-h", text: "Réponses proposées par l'agent de chat" }),
     facts,
     h("div", { class: "row-actions" }, h("label", { class: "toggle", for: "chatauto" }, autoInput, "Mode automatique")),
+    directiveBox(),
     autoNote, draws, list, mem);
   panel.querySelector(".hint").after(box);
   c.on("chatagent", render);

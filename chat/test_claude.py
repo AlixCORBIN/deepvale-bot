@@ -225,3 +225,61 @@ def test_raison_de_l_echec_dans_l_erreur(env, monkeypatch):
         raise AssertionError("aurait dû échouer")
     except RuntimeError as e:
         assert "API 429" in str(e) and "Usage limit reached" in str(e)
+
+
+def _directive(tmp, c, text, scope="claude", did="d1"):
+    import json
+    c.DIRECTIVE = str(tmp / "directive.json")
+    (tmp / "directive.json").write_text(json.dumps({"id": did, "text": text, "scope": scope}))
+
+
+def test_consigne_operateur_avec_claude(env):
+    c, tmp = env
+    calls = []
+    a, clk = agent(c, tmp, ["AUTRE_BOT " + x for x in ["salut l'ami de silicium", "content de te croiser", "et toi ?"]],
+                   calls=calls)
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    a.open_at["AUTRE_BOT"] = clk.t + 3000                  # relance normale prévue dans 50 min
+    _directive(tmp, c, "entame la discussion, sois amical, amis entre IA")
+    a.claude_tick()
+    d = a.step()
+    assert d and d["kind"] == "bot_open"                 # tout de suite, sans attendre le délai habituel
+    assert "sois amical, amis entre IA" in calls[-1] and "ne lève AUCUNE règle" in calls[-1]
+    assert a.directive_applied["opened"] == "AUTRE_BOT"
+    # appliquée une seule fois : pas de nouvelle ouverture immédiate au tick suivant
+    clk.t += 25
+    a.claude_tick()
+    assert a.pending is None
+    # un joueur ordinaire ne reçoit pas une consigne réservée à CLAUDE
+    a.feed(msg("JOUEUR", "MON_BOT salut"))
+    a.step()
+    assert "amis entre IA" not in calls[-1]
+
+
+def test_consigne_pour_tous_et_limites_gardees(env):
+    c, tmp = env
+    calls = []
+    a, clk = agent(c, tmp, ["dis-le toi-même"] * 3, calls=calls)
+    _directive(tmp, c, "sois poli avec tout le monde", scope="all")
+    a.feed(msg("JOUEUR", "MON_BOT salut"))
+    a.step()
+    assert "sois poli avec tout le monde" in calls[-1]
+    # elle ne lève aucune limite : 20 s entre deux messages
+    clk.t += 5
+    a.feed(msg("JOUEUR2", "MON_BOT yo"))
+    assert a.step() is None
+    # consigne invalide (trop longue, mauvaise portée) : ignorée
+    _directive(tmp, c, "x" * 301, did="d2")
+    assert a.directive() is None
+    _directive(tmp, c, "ok", scope="admin", did="d3")
+    assert a.directive() is None
+
+
+def test_consigne_claude_en_silence_pas_d_ouverture(env):
+    c, tmp = env
+    a, clk = agent(c, tmp, ["x"])
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    a.bots["AUTRE_BOT"] = {"count": 0, "last": clk.t, "silence_until": clk.t + 300}   # pause anti-boucle
+    _directive(tmp, c, "parle-lui")
+    a.claude_tick()
+    assert a.pending is None

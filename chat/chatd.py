@@ -94,6 +94,9 @@ CLAUDE_OPEN_GAP_S = (30 * 60, 60 * 60)   # relance de la discussion s'ils ne se 
 CLAUDE_SEEN_S = 60 * 60      # l'autre bot est « là » s'il a parlé ou rejoint le serveur depuis moins d'une heure
 ARRIVAL_OPEN_S = 60          # en arrivant sur le serveur : ouverture après 1 min
 ONLINE = ENV("CHAT_ONLINE", "/chat_ctx/online.json")   # joueurs en ligne, relayés par deepvale-web
+DIRECTIVE = ENV("CHAT_DIRECTIVE", "/chat_ctx/directive.json")  # consigne opérateur, écrite par deepvale-web seul
+DIRECTIVE_MAX = 300
+DIRECTIVE_SCOPES = ("claude", "all")
 ONLINE_MAX_AGE_S = 120       # liste plus vieille : ignorée (bot arrêté), on revient aux messages vus
 FORMULAS_MAX = 50            # dernières réponses gardées : aucune formule n'est reprise
 BOT_CHAIN_GAP_S = 5 * 60     # au-delà, la conversation avec l'autre bot repart de zéro
@@ -402,6 +405,9 @@ class Agent:
         self.call_model = None            # modèle de l'appel en cours (Sonnet avec l'autre bot Claude)
         self._online = (None, None)       # (signature du fichier, données)
         self.claude_online = {}           # autre bot Claude -> True / False selon la liste des joueurs en ligne
+        self._directive = (None, None)    # (signature du fichier, consigne validée ou None)
+        self.directive_id = None          # dernière consigne prise en compte (ouverture immédiate une seule fois)
+        self.directive_applied = None     # {"id", "ts", "opened"} pour l'interface
         self.seen_msgs = deque(maxlen=500)   # messages lus (vérification des demandes « Répondre »)
         self.asks = deque()               # demandes en attente
         self.asks_done = {}               # id de demande -> heure (traitée une seule fois)
@@ -452,6 +458,9 @@ class Agent:
             self.formulas = deque((x for x in st.get("formulas", []) if isinstance(x, str)), maxlen=FORMULAS_MAX)
             for f in ("claude_seen", "claude_talk", "open_at", "claude_online"):
                 setattr(self, f, {k: v for k, v in (st.get(f) or {}).items() if isinstance(v, (int, float))})
+            if isinstance(st.get("directive_id"), str):
+                self.directive_id = st["directive_id"]        # un redémarrage ne réapplique pas la même consigne
+                self.directive_applied = st.get("directive_applied") if isinstance(st.get("directive_applied"), dict) else None
             self.asks_done = {k: v for k, v in (st.get("asks_done") or {}).items()
                               if isinstance(v, (int, float)) and now - v < 86400}
             self.catchup_done = {k: v for k, v in (st.get("catchup_done") or {}).items()
@@ -489,7 +498,8 @@ class Agent:
               "manual_1h": len(self.manual_times), "pseudo": PSEUDO,
               "formulas": list(self.formulas), "claude_seen": self.claude_seen, "claude_talk": self.claude_talk,
               "open_at": self.open_at, "model_claude_bot": CLAUDE_BOT_MODEL,
-              "other_bot_names": OTHER_BOTS, "claude_online": self.claude_online, "asks_done": self.asks_done,
+              "other_bot_names": OTHER_BOTS, "claude_online": self.claude_online,
+              "directive_id": self.directive_id, "directive_applied": self.directive_applied, "asks_done": self.asks_done,
               "asks_pending": [a["id"] for a in self.asks]}
         write_json_atomic(os.path.join(OUT, "state.json"), st)
 
@@ -643,6 +653,35 @@ class Agent:
         j = memory.repeats(text, self.players.jokes(target)) if target else None
         return (j, j) if j else None
 
+    def directive(self):
+        """Consigne opérateur en cours {"id", "text", "scope"} ou None. Elle n'est qu'un ajout au contexte du modèle :
+        filtre, lignes rouges, limites et anti-boucle s'appliquent comme avant."""
+        try:
+            st = os.stat(DIRECTIVE)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            self._directive = (None, None)
+            return None
+        if sig != self._directive[0]:
+            d = None
+            try:
+                with open(DIRECTIVE, encoding="utf-8") as f:
+                    raw = json.load(f)
+                text = " ".join(str(raw.get("text") or "").split())
+                if text and len(text) <= DIRECTIVE_MAX and all(ch.isprintable() for ch in text) \
+                        and raw.get("scope") in DIRECTIVE_SCOPES and isinstance(raw.get("id"), str):
+                    d = {"id": raw["id"][:40], "text": text, "scope": raw["scope"]}
+            except (OSError, ValueError, AttributeError):
+                d = None
+            self._directive = (sig, d)
+        return self._directive[1]
+
+    def directive_for(self, bot_kind):
+        d = self.directive()
+        if not d or (d["scope"] == "claude" and bot_kind != "claude"):
+            return ""
+        return d["text"]
+
     def online(self):
         """Pseudos en ligne (majuscules) d'après la liste relayée par deepvale-web, ou None si elle est absente,
         illisible ou de plus de 2 min. Jamais donnée au modèle : sert seulement à savoir si l'autre bot est là."""
@@ -670,6 +709,12 @@ class Agent:
             return
         now = self.clock()
         on = self.online()
+        d = self.directive()
+        fresh = d is not None and d["id"] != self.directive_id
+        if fresh:                                          # nouvelle consigne : appliquée tout de suite si CLAUDE est là
+            self.directive_id = d["id"]
+            self.directive_applied = {"id": d["id"], "ts": now_iso(now), "opened": False}
+            log("nouvelle consigne opérateur")
         for b in CLAUDE_BOTS:
             if on is not None:                             # liste des joueurs en ligne : elle fait foi
                 here = b.upper() in on
@@ -687,6 +732,9 @@ class Agent:
                 continue
             if now < self.bots.get(b, {}).get("silence_until", 0):
                 continue
+            if fresh:                                      # pas d'attente du délai habituel (les limites restent)
+                self.open_at[b] = now
+                self.directive_applied["opened"] = b
             due = self.open_at.get(b)
             if due is None:
                 due = self.open_at[b] = max(self.claude_talk.get(b, 0), seen) + random.uniform(*CLAUDE_OPEN_GAP_S)
@@ -892,7 +940,8 @@ class Agent:
         system = prompt.system_prompt(persona)
         bot_kind = ("claude" if bot in CLAUDE_BOTS else "rival") if bot else None
         kw = dict(stats=load_stats(), memory=self.memory_context(target), kind="asked", target_name=target,
-                  claude_bots=CLAUDE_BOTS, hint=a["hint"], recent_own=list(self.formulas)[-20:])
+                  claude_bots=CLAUDE_BOTS, hint=a["hint"], recent_own=list(self.formulas)[-20:],
+                  directive=self.directive_for(bot_kind))
         args = (PSEUDO, history, m, bot_kind, 1, BOT_MAX_EXCHANGES)
         self.answered[self.msg_key(m)] = now
         g = self._generate(system, args, kw)
@@ -1152,7 +1201,8 @@ class Agent:
         mem = self.memory_context(target) if target else self.notes.context("-")
         kw = dict(stats=load_stats(), memory=mem, kind=kind, event=p.get("label"),
                   target_name=target, claude_bots=CLAUDE_BOTS,
-                  avoid=list(self.greet_texts)[-15:] if kind == "greet" else [], recent_own=list(self.formulas)[-20:])
+                  avoid=list(self.greet_texts)[-15:] if kind == "greet" else [], recent_own=list(self.formulas)[-20:],
+                  directive=self.directive_for(bot_kind))
         max_ex = CLAUDE_MAX_EXCHANGES if bot_kind == "claude" else BOT_MAX_EXCHANGES
         args = (PSEUDO, history, m, bot_kind, (b or {}).get("count", 0) + 1, max_ex)
         if kind in ("ambient", "announce"):

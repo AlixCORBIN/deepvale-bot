@@ -16,6 +16,11 @@ de moins de 30 min), puis dépose une demande dans /chat_ctx/requests/ (deepvale
 seul ce conteneur l'écrit, comme /opchat). La consigne facultative (100 caractères) n'est lue que par l'agent.
 La réponse produite part sans clic (ask_tick), même hors mode automatique, sauf si elle est bloquée ou signalée.
 
+Consigne opérateur (onglet Chat du jeu) : texte de 300 caractères au plus, portée « claude » (l'autre bot Claude) ou
+« all », écrit dans /chat_ctx/directive.json (seul ce conteneur l'écrit ; deepvale-chat le lit). L'agent l'ajoute au
+contexte de ses prochains messages ; elle ne lève aucune règle (filtre, lignes rouges, limites, anti-boucle). Jamais
+montrée aux joueurs. Si l'autre bot Claude est en ligne, l'agent ouvre la discussion tout de suite.
+
 Le texte des propositions, des messages auxquels elles répondent et de la mémoire vient du jeu ou du modèle :
 donnée non fiable, affichée par textContent uniquement.
 """
@@ -43,6 +48,7 @@ MODEL_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{0,59}$")
 ASK_MSG_MAX_AGE_S = 30 * 60   # on ne demande une réponse qu'à un message de moins de 30 min
 ASK_SEND_MAX_AGE_S = 120      # la réponse produite part si elle a moins de 2 min
 HINT_MAX = 100
+DIRECTIVE_MAX = 300
 EVENTS_SCAN_BYTES = 4_000_000
 NOTE_LINE = re.compile(r"^- (\d{4}-\d\d-\d\d \d\d:\d\d) \| ([^|]{1,40}) \| (.+)$")
 DRAFT_ID = re.compile(r"^\d{8}T\d{6}-[0-9a-f]{6}$")
@@ -197,7 +203,7 @@ def agent_state():
     st = _read_json(OUT / "state.json") or {}
     keep = ("ts", "running", "disabled", "model", "pseudo_set", "other_bots", "proposals_1h", "calls_1h",
             "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo", "model_claude_bot", "other_bot_names", "claude_online",
-            "asks_pending")
+            "asks_pending", "directive_id", "directive_applied")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,
         "greet": {"p": _num01(st.get("greet_p")), "draws": greet_draws(st)} if st else None,
@@ -206,7 +212,18 @@ def agent_state():
         "writable": os.access(CTL, os.W_OK) and os.access(CTL / "decisions", os.W_OK),
         "drafts": drafts(),
         "memory": memory_view(),
+        "directive": directive_view(),
+        "directive_writable": os.access(_ctx_dir(), os.W_OK),
     }
+
+
+def directive_view():
+    d = _read_json(_ctx_dir() / "directive.json")
+    if not isinstance(d, dict) or not isinstance(d.get("text"), str):
+        return None
+    return {"id": _s(d.get("id"), 40), "text": _s(d.get("text"), DIRECTIVE_MAX),
+            "scope": d.get("scope") if d.get("scope") in ("claude", "all") else None,
+            "set_at": _s(d.get("set_at"), 30)}
 
 
 def signature():
@@ -216,7 +233,7 @@ def signature():
         except OSError:
             return None
     return (m(OUT / "drafts"), m(OUT / "state.json"), m(CTL / "decisions"), m(CTL / "AUTO"),
-            m(MEM / "players.json"), m(MEM / "notes.md"))
+            m(MEM / "players.json"), m(MEM / "notes.md"), m(_ctx_dir() / "directive.json"))
 
 
 def _claim(did, action):
@@ -396,6 +413,36 @@ def ask_reply(a: Ask):
         raise HTTPException(503, "chat_ctx/ n'est pas accessible en écriture.")
     actions.audit(f"chat agent réponse demandée {aid} à {a.sender!r}{' avec consigne' if hint else ''}")
     return {"ok": True, "id": aid}
+
+
+class Directive(BaseModel):
+    text: str = Field("", max_length=DIRECTIVE_MAX)
+    scope: str = Field("claude", pattern="^(claude|all)$")
+
+
+@router.post("/api/chat/directive")
+def set_directive(d: Directive):
+    """Consigne opérateur pour les prochains messages de l'agent ; texte vide = consigne retirée."""
+    actions.rate_limit()
+    text = " ".join(d.text.split())
+    if any(not ch.isprintable() for ch in text):
+        raise HTTPException(422, "Caractères de contrôle refusés dans la consigne.")
+    p = _ctx_dir() / "directive.json"
+    try:
+        if not text:
+            p.unlink(missing_ok=True)
+            actions.audit("chat agent consigne retirée")
+            return {"ok": True, "directive": None}
+        rec = {"id": time.strftime("dir-%Y%m%dT%H%M%S-") + os.urandom(3).hex(), "text": text, "scope": d.scope,
+               "set_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+        tmp = p.with_name(".directive.json.tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(rec, f, ensure_ascii=False)
+        os.replace(tmp, p)
+    except OSError:
+        raise HTTPException(503, "chat_ctx/ n'est pas accessible en écriture.")
+    actions.audit(f"chat agent consigne {rec['id']} ({d.scope}, {len(text)} caractères)")
+    return {"ok": True, "directive": rec}
 
 
 def ask_tick():

@@ -196,3 +196,24 @@ def test_modele_affiche(chat):
     d = {x["id"]: x for x in chat.get("/api/chat/agent").json()["drafts"]}
     assert d["20261218T100000-aaaaaa"]["model"] == "claude-sonnet-5-5" and d["20261218T100000-aaaaaa"]["kind"] == "bot_open"
     assert d["20261218T100001-bbbbbb"]["model"] is None
+
+
+def test_consigne_operateur(chat, tmp_path, monkeypatch):
+    import json as _j
+    from app import chatagent, chatctx
+    monkeypatch.setattr(chatctx, "CTX", tmp_path / "ctx")
+    (tmp_path / "ctx").mkdir()
+    h = H(chat)
+    assert chat.post("/api/chat/directive", json={"text": "x"}).status_code == 403   # même chemin de confiance
+    r = chat.post("/api/chat/directive", json={"text": "  sois  amical, amis entre IA ", "scope": "claude"}, headers=h)
+    assert r.status_code == 200
+    d = _j.loads((chatagent._ctx_dir() / "directive.json").read_text())
+    assert d["text"] == "sois amical, amis entre IA" and d["scope"] == "claude" and d["id"].startswith("dir-")
+    v = chat.get("/api/chat/agent").json()["directive"]
+    assert v["text"] == "sois amical, amis entre IA"
+    assert chat.post("/api/chat/directive", json={"text": "x" * 301}, headers=h).status_code == 422
+    assert chat.post("/api/chat/directive", json={"text": "ok", "scope": "admin"}, headers=h).status_code == 422
+    assert chat.post("/api/chat/directive", json={"text": "a\u0007b"}, headers=h).status_code == 422
+    assert chat.post("/api/chat/directive", json={"text": ""}, headers=h).status_code == 200
+    assert not (chatagent._ctx_dir() / "directive.json").exists()
+    assert chat.get("/api/chat/agent").json()["directive"] is None
