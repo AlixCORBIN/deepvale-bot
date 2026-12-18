@@ -168,6 +168,23 @@ def _trigrams(words):
     return out
 
 
+def shared_formula(text, previous, drop=()):
+    """Formule (suite de 3 mots, 12 lettres au moins) reprise d'un des textes précédents -> (formule, texte), sinon
+    None. Les pseudos de `drop` sont retirés avant la comparaison (un pseudo répété n'est pas une formule)."""
+    def words(t):
+        w = _content(t)
+        gone = {x for n in drop for x in norm(n).split()}
+        return [x for x in w if x not in gone]
+    tri = _trigrams(words(text))
+    if not tri:
+        return None
+    for p in previous:
+        hit = tri & _trigrams(words(p))
+        if hit:
+            return " ".join(sorted(hit)[0]), p
+    return None
+
+
 def repeats(text, previous):
     """La proposition reprend-elle une vanne déjà faite (même formule de 3 mots, ou mêmes mots à 50 %) ?"""
     w = _content(text)

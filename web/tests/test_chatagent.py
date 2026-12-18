@@ -188,3 +188,11 @@ def test_repondre_sur_demande(chat, tmp_path, monkeypatch):
     assert chat.ca.ask_tick() == []
     d = {x["id"]: x for x in chat.get("/api/chat/agent").json()["drafts"]}
     assert d["20261217T104001-bbbbbb"]["refusal"] == "raison" and d["20261217T104000-aaaaaa"]["hint"] == "vanne-le"
+
+
+def test_modele_affiche(chat):
+    chat.draft("20261218T100000-aaaaaa", model="claude-sonnet-5-5", kind="bot_open")
+    chat.draft("20261218T100001-bbbbbb", model="<b>x</b>")
+    d = {x["id"]: x for x in chat.get("/api/chat/agent").json()["drafts"]}
+    assert d["20261218T100000-aaaaaa"]["model"] == "claude-sonnet-5-5" and d["20261218T100000-aaaaaa"]["kind"] == "bot_open"
+    assert d["20261218T100001-bbbbbb"]["model"] is None

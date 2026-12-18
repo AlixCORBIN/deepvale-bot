@@ -74,7 +74,7 @@ def test_rattrapage(env):
     assert a.catchup[0]["texts"] == ["MON_BOT CALME TOI", "MON_BOT FAIS PAS LE MALIN"]   # regroupés
     assert a.plan_catchup(msgs[:5]) == []                             # jamais deux fois
     seen = []
-    a.call = lambda s_, u: (seen.append(u), ("calme toi-même, je mine", {"model": "f", "ms": 1}))[1]
+    a.call = lambda s_, u, **k: (seen.append(u), ("calme toi-même, je mine", {"model": "f", "ms": 1}))[1]
     clk.t += 30
     d = a.step()
     assert d["kind"] == "catchup" and d["text"].startswith("A ")      # pseudo cité (ajouté s'il manque)
@@ -120,7 +120,7 @@ def test_menace_adressee_appelle_une_vanne(env):
     import prompt
     clk = Clock()
     seen = []
-    a = c.Agent(call=lambda s_, u: (seen.append((s_, u)), ("mon PC c'est un grille-pain, essaie de le trouver",
+    a = c.Agent(call=lambda s_, u, **k: (seen.append((s_, u)), ("mon PC c'est un grille-pain, essaie de le trouver",
                                                           {"model": "f", "ms": 1}))[1], clock=clk)
     a.feed(sent(c, clk, "ton pseudo est nul"))           # envoi manuel juste avant, comme ce matin
     clk.t += 38

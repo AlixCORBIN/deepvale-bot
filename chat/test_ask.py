@@ -23,7 +23,7 @@ def setup(env, replies):
     clk = Clock()
     calls = []
     it = iter(replies)
-    a = c.Agent(call=lambda s, u: (calls.append(u), (next(it), {"model": "f", "ms": 1}))[1], clock=clk)
+    a = c.Agent(call=lambda s, u, **k: (calls.append(u), (next(it), {"model": "f", "ms": 1}))[1], clock=clk)
     return c, d, clk, a, calls
 
 

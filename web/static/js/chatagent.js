@@ -5,7 +5,7 @@ import { h, btn, clear, hhmmss, ago } from "./dom.js";
 let c = null;
 let box = null, facts = null, list = null, autoInput = null, autoNote = null, mem = null, draws = null;
 const openPlayers = new Set();      // fiches de joueurs ouvertes, gardées entre deux rendus
-const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage", asked: "Sur demande" };
+const KIND = { ambient: "Spontané", greet: "Salut", announce: "Annonce", event: "Exploit", catchup: "Rattrapage", asked: "Sur demande", bot_open: "Relance" };
 const ASK_MAX_AGE_S = 30 * 60;
 const asks = new Map();             // formulaires « Répondre » ouverts, gardés entre deux rendus du fil
 const TONE = { sympa: "sympa", troll: "troll", hostile: "hostile", neutre: "neutre" };
@@ -50,6 +50,7 @@ function draftEl(d, writable) {
   if (d.cut) tags.push(h("span", { class: "da-tag", text: "Coupée à 80" }));
   if (d.other_bot) tags.push(h("span", { class: "da-tag", text: d.bot_kind === "claude" ? "Autre bot Claude" : "Autre bot" }));
   if (d.blocked) tags.push(h("span", { class: "da-mono-sm", text: `motif : ${d.blocked}` }));
+  if (d.model) tags.push(h("span", { class: "da-mono-sm", text: `modèle : ${d.model}` }));
   if (d.hint) tags.push(h("span", { class: "da-mono-sm", text: `consigne : ${d.hint}` }));
   if (d.error) tags.push(h("span", { class: "da-mono-sm", text: d.error }));
   const rt = d.reply_to || {};
@@ -89,7 +90,8 @@ function render() {
     const lim = a.limits || {};
     const stale = s.agent_age_s != null && s.agent_age_s > 120;
     facts.append(
-      ...fact("Agent", a.disabled ? `arrêté : ${a.disabled}` : stale ? `muet (état ${ago(s.agent_age_s)})` : `en service, modèle ${a.model}`),
+      ...fact("Agent", a.disabled ? `arrêté : ${a.disabled}` : stale ? `muet (état ${ago(s.agent_age_s)})` :
+        `en service, modèle ${a.model}${a.model_claude_bot ? ` (${a.model_claude_bot} avec l'autre bot Claude)` : ""}`),
       ...fact("Propositions (1 h)", `${a.proposals_1h ?? 0} / ${lim.per_hour ?? "?"}, une toutes les ${lim.min_interval_s ?? "?"} s au plus`),
       ...fact("Appels au modèle (1 h)", `${a.calls_1h ?? 0} / ${lim.calls_per_hour ?? "?"}`),
       ...fact("Dernier appel", a.last_call ? `${hhmmss(a.last_call.ts)}, ${a.last_call.result}, ${a.last_call.ms ?? "?"} ms` : "aucun"));

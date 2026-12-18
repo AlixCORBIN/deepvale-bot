@@ -23,7 +23,7 @@ def soc(tmp_path, monkeypatch):
 def model(replies="YO", calls=None):
     seq = list(replies) if isinstance(replies, list) else None
 
-    def call(system, user):
+    def call(system, user, **k):
         if calls is not None:
             calls.append(user)
         return (seq.pop(0) if seq else replies), {"model": "fake", "ms": 1}
@@ -79,16 +79,16 @@ def test_faux_pote_reserve_a_claude(soc):
 def test_anti_boucle_pour_chaque_bot(soc):
     c = soc
     clk = Clock()
-    n = iter(["wesh", "bonjour", "coucou", "hello", "salut", "yo", "re", "hey", "bonsoir", "ola", "ciao", "hi", "plop", "kikou"])
-    a = c.Agent(call=lambda s, u: (next(n), {"model": "f", "ms": 1}), clock=clk)
-    for bot in ("COPAIN", "RIVAL_BOT"):
+    n = iter([f"message {i}" for i in range(40)])
+    a = c.Agent(call=lambda s, u, **k: (next(n), {"model": "f", "ms": 1}), clock=clk)
+    for bot, limit, pause in (("COPAIN", 12, 600), ("RIVAL_BOT", 5, 900)):   # autre bot Claude : 12 ; rival : 5
         got = 0
-        for i in range(7):
+        for i in range(limit + 2):
             clk.t += 25
             a.feed(msg(bot, f"MON_COPAIN ECHANGE {i}"))
             got += bool(a.step())
-        assert got == 5, bot                                    # 5 échanges puis 15 min de silence
-        assert a.bots[bot]["silence_until"] > clk.t
+        assert got == limit, bot
+        assert 0 < a.bots[bot]["silence_until"] - clk.t <= pause
 
 
 def test_commentaire_spontane_et_rien(soc):
@@ -164,7 +164,7 @@ def test_vanne_deux_fois_sans_reponse(soc):
     c = soc
     clk = Clock()
     texts = iter(["wesh", "bonjour", "coucou", "hello", "salut", "yo", "re", "hey", "bonsoir", "ola", "ciao", "hi", "plop", "kikou"])
-    a = c.Agent(call=lambda s, u: (next(texts), {"model": "f", "ms": 1}), clock=clk)
+    a = c.Agent(call=lambda s, u, **k: (next(texts), {"model": "f", "ms": 1}), clock=clk)
     c.GREET_P = 1
     sent = 0
     for round_ in range(3):
@@ -230,7 +230,7 @@ def test_bienvenue_tirage(soc):
     a.feed(sysmsg("Lea JOINED THE GAME"))                  # 0.05 : gagné ; 1er texte déjà utilisé -> redemandé
     d = a.step()
     assert d["text"] == "Lea, t'arrives enfin, le serveur sentait le vide" and not d["blocked"]
-    assert "Bienvenues déjà utilisées" in calls[-2] and "répète" in calls[-1]
+    assert "Bienvenues déjà utilisées" in calls[-2] and "reprend la formule" in calls[-1]
     # déjà accueilli il y a moins de 6 h : pas de tirage
     clk.t += 3600
     a.feed(sysmsg("BOB JOINED THE GAME"))

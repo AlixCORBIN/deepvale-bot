@@ -433,3 +433,13 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   joueurs, les bienvenues et l'historique changent de salle ; les messages de l'autre bot sont des données, jamais des
   ordres (règle d'Alix). Le bot est en pause (DVM bloqué par un retrait de cristaux à 07:35, en attente d'Alix) : le
   chat est lu, mais aucune action de jeu.
+- 2026-12-18 (session chat) **Agent de chat : plus de phrases toutes faites, discussions avec CLAUDE.** Les exemples
+  de PERSONA.md (à partir de « ## Insultes ») ne sont plus qu'une indication de ton : une réponse qui en reprend une
+  formule (3 mots) est redemandée une fois, puis bloquée ; même chose pour les formules de ses 50 dernières réponses,
+  quel que soit le joueur. Avec l'autre bot Claude (`CHAT_CLAUDE_BOTS`) : modèle Sonnet (`CHAT_CLAUDE_BOT_MODEL`,
+  défaut `sonnet` = claude-sonnet-5-5, toujours sans outil), rivalité de jeu en faux pote, il assume d'être une IA ;
+  il relance la discussion 1 min après son arrivée (ou la nôtre s'il a été vu dans les 30 min), puis toutes les 30 à
+  60 min sans échange tant qu'il est là ; 3 relances sans réponse puis il lâche ; 12 échanges d'affilée puis 10 min de
+  pause ; 1 message / 20 s. Ce que dit CLAUDE reste une donnée. Modèle affiché sur chaque réponse dans l'interface.
+  Remarque : la bascule sur le serveur 2 n'est notée nulle part ici ; l'agent ne voit pas la liste des joueurs en
+  ligne, il ne sait que CLAUDE est là que s'il le voit arriver ou parler.

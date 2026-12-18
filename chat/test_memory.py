@@ -11,7 +11,7 @@ def router(reply="SALUT TOI", summary="RIEN", calls=None):
     """Faux modèle : réponse de chat, ou résumé de conversation selon le prompt système."""
     replies = list(reply) if isinstance(reply, list) else None
 
-    def call(system, user):
+    def call(system, user, **k):
         if calls is not None:
             calls.append((system, user))
         if system.startswith("Tu tiens le carnet"):
@@ -79,7 +79,7 @@ def test_vanne_jamais_repetee(env):
     a.feed(msg("J", "MON_BOT ENCORE"))
     d = a.step()
     assert d["text"] == "va miner, gros tupperware" and not d["blocked"]      # redemandé une fois
-    assert "répète une vanne" in calls[-1][1]
+    assert "Ta première idée" in calls[-1][1] and "reprend" in calls[-1][1]
     # toujours la même : bloquée (visible dans l'interface, jamais envoyée)
     a2 = c.Agent(call=router("t'es une tête de raclette froide"), clock=clk)
     clk.t += 30
@@ -87,10 +87,10 @@ def test_vanne_jamais_repetee(env):
     before = len(a2.proposals)
     d = a2.step()
     assert d["blocked"] == "repeat" and len(a2.proposals) == before
-    # un autre joueur peut recevoir la même vanne
+    # depuis le 2026-12-18 : une formule n'est reprise pour personne (50 dernières réponses)
     clk.t += 30
     a2.feed(msg("K", "MON_BOT ?"))
-    assert not a2.step()["blocked"]
+    assert a2.step()["blocked"] == "repeat"
 
 
 def test_resume_de_conversation_filtre(env):

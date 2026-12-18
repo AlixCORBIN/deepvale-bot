@@ -40,7 +40,7 @@ def msg(frm, text, system=False):
 
 
 def fake(reply="SALUT TOI", calls=None):
-    def call(system, user):
+    def call(system, user, **k):
         if calls is not None:
             calls.append((system, user))
         return reply, {"model": "fake", "ms": 1}
@@ -121,26 +121,28 @@ def test_limites_de_rythme(env):
 
 
 def test_anti_boucle_autre_bot(env):
+    """AUTRE_BOT est ici l'autre bot Claude : 12 échanges d'affilée, puis 10 min de pause, avec Sonnet."""
     c, _ = env
     clk = Clock()
-    replies = iter(["WESH MON REUF", "T'ES OU FRERO", "BIEN OU QUOI", "ALLEZ VA MINER", "OK JE TE LAISSE",
-                    "RE COUSIN", "PAS MAINTENANT", "TOUJOURS LA"])
-    a = c.Agent(call=lambda s, u: (next(replies), {"model": "fake", "ms": 1}), clock=clk)
+    models = []
+    replies = iter(['pomme gondole', 'girafe lanterne', 'volcan brioche', 'sardine trompette', 'piano pingouin', 'tracteur manège', 'nuage yaourt', 'citron chaussette', 'bougie boussole', 'cactus comète', 'marteau radis', 'phoque tuba', 'tuba phoque', 'radis marteau', 'comète cactus', 'boussole bougie', 'chaussette citron', 'yaourt nuage', 'manège tracteur', 'pingouin piano', 'trompette sardine', 'brioche volcan', 'lanterne girafe', 'gondole pomme'])
+    a = c.Agent(call=lambda s, u, **k: (models.append(k.get("model")), (next(replies), {"model": "fake", "ms": 1}))[1],
+                clock=clk)
     n = 0
-    for i in range(8):
+    for i in range(14):
         clk.t += 25
         a.feed(msg("AUTRE_BOT", f"MON_BOT ECHANGE {i}"))
         if a.step():
             n += 1
-    assert n == 5                               # 5 échanges, puis silence
-    clk.t += 10 * 60                            # le silence part du 5e échange (il y a 75 s)
+    assert n == 12 and set(models) == {c.CLAUDE_BOT_MODEL}   # 12 échanges, puis silence ; jamais Haiku avec lui
+    clk.t += 5 * 60                             # la pause part du 12e échange (il y a 50 s)
     a.feed(msg("AUTRE_BOT", "MON_BOT T'ES LA ?"))
     assert a.step() is None
-    clk.t += 4 * 60
+    clk.t += 5 * 60
     a.feed(msg("AUTRE_BOT", "MON_BOT T'ES LA ?"))
-    assert a.step()                             # après 15 min
-    # sans mention, l'autre bot n'a de réponse qu'avec la probabilité réglée (0 ici)
-    clk.t += 25
+    assert a.step()                             # après 10 min
+    # sans mention ni discussion en cours, l'autre bot n'a de réponse qu'avec la probabilité réglée (0 ici)
+    clk.t += 25 * 60
     a.feed(msg("AUTRE_BOT", "JE MINE"))
     assert a.step() is None
 
@@ -256,7 +258,7 @@ def test_limite_de_80_caracteres(env):
     # trop long, puis une version courte : la courte part
     a = c.Agent(call=fake(calls=calls), clock=clk)
     replies = iter([long1, "ton écran sent le chèvre, pas moi frr"])
-    a.call = lambda s, u: (calls.append(u), (next(replies), {"model": "fake", "ms": 1}))[1]
+    a.call = lambda s, u, **k: (calls.append(u), (next(replies), {"model": "fake", "ms": 1}))[1]
     a.feed(msg("J", "MON_BOT tu pues"))
     d = a.step()
     assert d["text"] == "ton écran sent le chèvre, pas moi frr" and not d["blocked"] and not d["cut"]

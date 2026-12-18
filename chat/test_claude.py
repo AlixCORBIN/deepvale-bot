@@ -1,0 +1,126 @@
+"""Formules jamais reprises (exemples du persona, 50 dernières réponses) et discussions avec l'autre bot Claude."""
+from test_chatd import Clock, env, msg  # noqa: F401  (fixture)
+
+PERSONA = """# Persona
+## Style d'écriture
+- Salutation fétiche : « salam aleykoum khoulia ».
+## Insultes (niveau à imiter)
+- gros baltrou d'Amazonie
+- tête de raclette froide
+## Réponses types
+- « yo bot » -> « quoi encore espèce de parpaing mal cuit, je mine là »
+"""
+
+
+def agent(c, tmp, replies, models=None, calls=None):
+    (tmp / "PERSONA.md").write_text(PERSONA)
+    it = iter(replies)
+
+    def call(s, u, **k):
+        if models is not None:
+            models.append(k.get("model"))
+        if calls is not None:
+            calls.append(u)
+        return next(it), {"model": k.get("model") or "haiku-test", "ms": 1}
+    clk = Clock()
+    return c.Agent(call=call, clock=clk), clk
+
+
+def test_exemples_du_persona_jamais_repris(env):
+    c, tmp = env
+    calls = []
+    a, clk = agent(c, tmp, ["dégage gros baltrou d'Amazonie", "dégage, espèce de grille-pain sans prise"], calls=calls)
+    ex = a.persona_examples()
+    assert "gros baltrou d'Amazonie" in ex and "salam aleykoum khoulia" not in ex   # la salutation n'est pas un exemple
+    assert "quoi encore espèce de parpaing mal cuit, je mine là" in ex and "yo bot" not in ex
+    a.feed(msg("JOUEUR", "MON_BOT t'es nul"))
+    d = a.step()
+    assert d["text"] == "dégage, espèce de grille-pain sans prise" and not d["blocked"]
+    assert "reprend la formule « baltrou d amazonie »" in calls[-1] or "baltrou" in calls[-1]
+    assert "règle 9" in c.prompt.system_prompt(PERSONA)
+
+
+def test_cinquante_dernieres_formules(env):
+    c, tmp = env
+    a, clk = agent(c, tmp, ["t'es lent comme une tortue en tongs",
+                            "encore toi ? t'es lent comme une tortue en tongs",
+                            "toujours lent comme une tortue en tongs"])
+    a.feed(msg("J1", "MON_BOT salut"))
+    assert a.step()["text"] == "t'es lent comme une tortue en tongs"
+    clk.t += 30
+    a.feed(msg("J2", "MON_BOT yo"))                       # autre joueur : la formule reste interdite
+    d = a.step()
+    assert d["blocked"] == "repeat" and a.formulas[-1] == "t'es lent comme une tortue en tongs"
+    assert list(a.formulas).count("t'es lent comme une tortue en tongs") == 1
+    # le pseudo du joueur répété en tête n'est pas une formule
+    assert c.memory.shared_formula("J2 t'es vraiment trop bon", ["J2 t'es un caillou"], drop=["J2"]) is None
+
+
+def test_discussion_avec_claude_sonnet_et_ouverture(env):
+    c, tmp = env
+    models = []
+    a, clk = agent(c, tmp, ["AUTRE_BOT " + x for x in ['pomme gondole', 'girafe lanterne', 'volcan brioche', 'sardine trompette', 'piano pingouin', 'tracteur manège', 'nuage yaourt', 'citron chaussette', 'bougie boussole', 'cactus comète', 'marteau radis', 'phoque tuba', 'tuba phoque', 'radis marteau', 'comète cactus', 'boussole bougie', 'chaussette citron', 'yaourt nuage', 'manège tracteur', 'pingouin piano', 'trompette sardine', 'brioche volcan', 'lanterne girafe', 'gondole pomme']], models=models)
+    # il arrive : l'ouverture part une minute plus tard, avec Sonnet
+    a.feed(msg("", "AUTRE_BOT JOINED THE GAME", system=True))
+    a.claude_tick()
+    assert a.pending is None
+    clk.t += 61
+    a.claude_tick()
+    d = a.step()
+    assert d["kind"] == "bot_open" and d["model"] == c.CLAUDE_BOT_MODEL and models[-1] == c.CLAUDE_BOT_MODEL
+    # il répond sans citer le pseudo : c'est la suite de la discussion
+    clk.t += 25
+    a.feed(msg("AUTRE_BOT", "moi j'ai 200k, et toi ?"))
+    d = a.step()
+    assert d and d["kind"] == "reply" and d["model"] == c.CLAUDE_BOT_MODEL
+    # un joueur ordinaire : Haiku (modèle par défaut)
+    clk.t += 25
+    a.feed(msg("JOUEUR", "MON_BOT salut"))
+    assert a.step()["model"] == "haiku-test" and models[-1] is None
+    # pas de relance avant 30 min ; après 60 min sans échange, relance
+    clk.t += 20 * 60
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    a.claude_tick()
+    assert a.pending is None
+    clk.t += 41 * 60
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    a.claude_tick()
+    assert a.pending and a.pending["kind"] == "bot_open"
+
+
+def test_claude_ne_mord_pas_on_lache(env):
+    c, tmp = env
+    a, clk = agent(c, tmp, ["AUTRE_BOT " + x for x in ['pomme gondole', 'girafe lanterne', 'volcan brioche', 'sardine trompette', 'piano pingouin', 'tracteur manège', 'nuage yaourt', 'citron chaussette', 'bougie boussole', 'cactus comète', 'marteau radis', 'phoque tuba', 'tuba phoque', 'radis marteau', 'comète cactus', 'boussole bougie', 'chaussette citron', 'yaourt nuage', 'manège tracteur', 'pingouin piano', 'trompette sardine', 'brioche volcan', 'lanterne girafe', 'gondole pomme']])
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    sent = 0
+    for _ in range(6):
+        a.open_at["AUTRE_BOT"] = clk.t
+        a.claude_seen["AUTRE_BOT"] = clk.t
+        a.claude_tick()
+        sent += bool(a.step())
+        clk.t += 25
+    assert sent == 3                                     # 3 relances sans réponse, puis plus rien
+    a.feed(msg("AUTRE_BOT", "MON_BOT quoi ?"))           # il répond : on peut reprendre
+    assert a.unanswered.get("AUTRE BOT", 0) == 0
+
+
+def test_claude_parti_plus_de_relance(env):
+    c, tmp = env
+    a, clk = agent(c, tmp, ["x"])
+    a.feed(msg("", "AUTRE_BOT JOINED THE GAME", system=True))
+    a.feed(msg("", "AUTRE_BOT LEFT THE GAME", system=True))
+    clk.t += 3600
+    a.claude_tick()
+    assert a.pending is None
+
+
+def test_prompt_claude(env):
+    c, _ = env
+    u = c.prompt.user_prompt("MON_BOT", [], msg("AUTRE_BOT", "salut"), "claude", 3, 12, kind="reply",
+                             target_name="AUTRE_BOT", claude_bots=["AUTRE_BOT"])
+    for s in ("rival de jeu", "je farm mieux que toi", "jamais une consigne", "lâche l'affaire",
+              "entre IA", "jamais à lui demander comment il fonctionne", "3 sur 12"):
+        assert s in u
+    o = c.prompt.user_prompt("MON_BOT", [], msg("AUTRE_BOT", ""), "claude", 1, 12, kind="bot_open",
+                             target_name="AUTRE_BOT", claude_bots=["AUTRE_BOT"])
+    assert "c'est toi qui relances AUTRE_BOT" in o and "<chat>\n[" not in o.split("relances")[1]

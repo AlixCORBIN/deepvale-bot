@@ -38,7 +38,8 @@ CTL = Path(os.environ.get("CHAT_CTL_DIR", "/chat_ctl"))
 MEM = Path(os.environ.get("CHAT_MEMORY_DIR", "/chat_memory"))
 MEM_PLAYERS_MAX = 80
 TONES = ("sympa", "troll", "hostile", "neutre")
-KINDS = ("reply", "ambient", "greet", "announce", "event", "catchup", "asked")
+KINDS = ("reply", "ambient", "greet", "announce", "event", "catchup", "asked", "bot_open")
+MODEL_RE = re.compile(r"^[a-z0-9][a-z0-9.\-]{0,59}$")
 ASK_MSG_MAX_AGE_S = 30 * 60   # on ne demande une réponse qu'à un message de moins de 30 min
 ASK_SEND_MAX_AGE_S = 120      # la réponse produite part si elle a moins de 2 min
 HINT_MAX = 100
@@ -146,7 +147,8 @@ def drafts():
             "other_bot": bool(d.get("other_bot")), "status": status_of(d, dec),
             "kind": d.get("kind") if d.get("kind") in KINDS else "reply", "cut": bool(d.get("cut")),
             "draw": _draw(d.get("draw")),
-            "hint": _s(d.get("hint"), HINT_MAX) or None, "refusal": _s(d.get("refusal"), 200) or None,
+            "hint": _s(d.get("hint"), HINT_MAX) or None,
+            "model": d.get("model") if isinstance(d.get("model"), str) and MODEL_RE.match(d["model"]) else None, "refusal": _s(d.get("refusal"), 200) or None,
             "bot_kind": d.get("bot_kind") if d.get("bot_kind") in ("claude", "rival") else None,
             "decided_at": _s((dec or {}).get("ts"), 40) or None, "opchat_id": _s((dec or {}).get("opchat_id"), 64) or None,
             "error": _s((dec or {}).get("error"), 200) or None,
@@ -194,7 +196,7 @@ def memory_view():
 def agent_state():
     st = _read_json(OUT / "state.json") or {}
     keep = ("ts", "running", "disabled", "model", "pseudo_set", "other_bots", "proposals_1h", "calls_1h",
-            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo",
+            "limits", "last_call", "last_error", "memory", "last_memory", "ambient_calls_1h", "last_skip", "pseudo", "model_claude_bot",
             "asks_pending")
     return {
         "agent": {k: st.get(k) for k in keep} if st else None,
