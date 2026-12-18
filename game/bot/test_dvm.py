@@ -439,3 +439,13 @@ def test_quete_en_cours_change_de_champ():
     sup.cdp.replies = [json.dumps(plan)]
     sup.replan(time.time() + 10_000)
     assert sup.field == "Prism Plateau" and any(e[0] == "QUEST_FIELD" for e in evs)
+
+
+def test_champ_de_quete_ecarte_rend_la_main_au_mode_argent():
+    sup, evs, d = make([])
+    sup.money, sup.field = True, "Quartz Ring"
+    sup.money_hold = {"quest": "THE OLD RECIPE", "field": "Emerald Terrace"}
+    sup.bad_fields["Emerald Terrace"] = time.time() + 20_000
+    sup.cdp.replies = [json.dumps({"field": "Emerald Terrace", "quest": "THE OLD RECIPE", "rest": []}), "{}"]
+    sup.replan(time.time() + 10_000)
+    assert sup.money_hold is None and any(e[0] == "DVM_MONEY" for e in evs)

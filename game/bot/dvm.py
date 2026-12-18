@@ -805,6 +805,11 @@ class Supervisor:
         f = plan.get("field")
         self.log(f"replan : quête {plan.get('quest')} ({f}), mode argent {self.money}")
         if self.bad_fields.get(f, 0) > now or f in self.banned():
+            if self.money and self.money_hold:
+                # champ de la quête écarté (chemin bloqué) : le mode argent reprend en attendant
+                self.money_hold = None
+                self.cdp.eval("JSON.stringify(window.DVM.money(true))")
+                self.event("DVM_MONEY", on=True, why=f"champ de la quête écarté ({f})")
             return
         if self.money:
             # Règle d'Alix : quête contre mode argent, en pièces/h (récompense étalée sur le temps pour la finir).
