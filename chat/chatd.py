@@ -750,7 +750,8 @@ class Agent:
             if now < due:
                 continue
             self.open_at[b] = now + random.uniform(*CLAUDE_OPEN_GAP_S)
-            m = {"ts": now_iso(now), "from": b, "text": "", "system": False, "open": True}
+            m = {"ts": now_iso(now), "from": b, "text": "", "system": False, "open": True,
+                 "directive": bool(fresh and self.directive_applied and self.directive_applied.get("opened") == b)}
             self._candidate("bot_open", m, now, target=b, bot=b)
             log(f"ouverture d'une discussion avec {b}")
             return
@@ -1241,6 +1242,14 @@ class Agent:
                 self.save()
             return None
         raw, info, text, flag, blocked, cut_from = g
+        if text is None and not blocked and m.get("directive") and len(self.calls) < MAX_CALLS_PER_HOUR:
+            # ouverture demandée par une consigne de l'opérateur : RIEN n'est pas permis, redemandé une fois
+            g2 = self._generate(system, args, kw, insist=True)
+            if g2 is None and self.disabled:
+                return None
+            if g2 is not None:
+                raw, info, text, flag2, blocked, cut_from = g2
+                flag = flag or flag2
         repeat_of = None
         extra = list(self.greet_texts) if kind == "greet" else []   # une bienvenue n'est jamais réutilisée
         if text and not blocked:

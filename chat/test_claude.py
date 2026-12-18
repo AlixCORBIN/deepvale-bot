@@ -312,3 +312,22 @@ def test_rattrapage_de_claude_au_demarrage(env):
     a2, _ = agent(c, tmp, ["x"])
     a2.plan_catchup([dict(msg("RIVAL_BOT", "SALUT PATRONNE !"), ts=c.now_iso(clk.t - 120))])
     assert not a2.catchup
+
+
+def test_consigne_ouverture_rien_redemande(env):
+    c, tmp = env
+    calls = []
+    a, clk = agent(c, tmp, ["RIEN", "AUTRE_BOT, t'en es où dans tes quêtes ? raconte"], calls=calls)
+    a.claude_seen["AUTRE_BOT"] = clk.t
+    _directive(tmp, c, "sois amical, pose-lui des questions")
+    a.claude_tick()
+    d = a.step()
+    assert d and d["kind"] == "bot_open" and d["text"].startswith("AUTRE_BOT, t'en es où")
+    assert "RIEN : ce n'est pas permis" in calls[-1]
+    # relance ordinaire (sans nouvelle consigne) : RIEN reste permis
+    a2, clk2 = agent(c, tmp, ["RIEN", "pas appelé"])
+    a2.directive_id = "d1"
+    a2.claude_seen["AUTRE_BOT"] = clk2.t
+    a2.open_at["AUTRE_BOT"] = clk2.t
+    a2.claude_tick()
+    assert a2.step() is None
