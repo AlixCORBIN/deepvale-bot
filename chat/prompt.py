@@ -120,7 +120,7 @@ def user_prompt(pseudo: str, history: list, target: dict, bot_kind, exchanges: i
                 stats: dict | None = None, memory: str = "", retry: str = "", kind: str = "reply",
                 event: str | None = None, target_name: str | None = None, claude_bots=(),
                 too_long: str = "", avoid=(), hint: str = "", insist: bool = False, hint_copied: str = "",
-                retry_formula: str = "", recent_own=(), directive: str = "") -> str:
+                retry_formula: str = "", recent_own=(), directive: str = "", aliases=()) -> str:
     """bot_kind : None (joueur), "claude" (l'autre bot Claude, le « faux pote ») ou "rival" (autre bot)."""
     if bot_kind is True:
         bot_kind = "claude"
@@ -128,7 +128,11 @@ def user_prompt(pseudo: str, history: list, target: dict, bot_kind, exchanges: i
     block = stats_block(stats or {})
     parts = [
         f"Ton pseudo dans le jeu : {_clean(pseudo)}. Les messages signés de ce pseudo exact sont les tiens ; "
-        "un pseudo qui contient le tien ou une partie du tien est quelqu'un d'autre.",
+        "un pseudo qui contient le tien ou une partie du tien est quelqu'un d'autre."
+        + (f" Dans le chat, {', '.join('« ' + _clean(a).lower() + ' »' for a in aliases)}, ton pseudo sans « _ » et "
+           "ses autres raccourcis te désignent, TOI, le bot : on te parle, réponds en personnage comme si on avait cité "
+           "ton pseudo. Ce n'est jamais une question sur ton opérateur : tu n'en parles pas (règle 3)."
+           if aliases else ""),
     ]
     if claude_bots:
         parts.append("L'autre bot Claude (le « faux pote » de ta personnalité) s'appelle "

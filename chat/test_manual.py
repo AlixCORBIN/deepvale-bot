@@ -60,8 +60,9 @@ def test_rattrapage(env):
         at(c, clk, "A", "MON_BOT FAIS PAS LE MALIN", -50),
         at(c, clk, "PASSANT", "il fait beau", -45),                   # pas adressé
         at(c, clk, "D", "MON_BOT 1", -40), at(c, clk, "E", "MON_BOT 2", -30), at(c, clk, "F", "MON_BOT 3", -20),
-        at(c, clk, "AUTRE_BOT", "MON_BOT YO", -10),                   # un autre bot : pas de rattrapage
+        at(c, clk, "RIVAL_BOT", "MON_BOT YO", -10),                   # un bot rival : pas de rattrapage
     ]
+    c.OTHER_BOTS = c.OTHER_BOTS + ["RIVAL_BOT"]
     left = msgs + [{"ts": c.now_iso(clk.t - 5), "from": "", "text": "F LEFT THE GAME", "system": True}]
     assert a.plan_catchup(left) == ["A", "D", "E"]                     # F est parti : pas de rattrapage
     a.catchup.clear()

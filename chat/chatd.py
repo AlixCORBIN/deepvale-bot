@@ -51,6 +51,9 @@ WORKDIR = ENV("CHAT_WORKDIR", "/tmp/work")
 STATS = ENV("CHAT_STATS", "/chat_ctx/summary.json")
 STATS_MAX_AGE_S = 600        # un résumé plus vieux n'est pas donné au modèle
 MEMORY = ENV("CHAT_MEMORY", "/chat_memory")
+# Surnoms du bot dans le chat (ex. le début de son pseudo) : un joueur qui les emploie parle du bot, pas de
+# l'opérateur. Explicites (pas déduits du pseudo : « MON » de « MON_BOT » est un mot courant).
+PSEUDO_ALIASES = [s.strip() for s in ENV("CHAT_PSEUDO_ALIASES", "").split(",") if len(s.strip()) >= 3]
 OPERATOR_NAMES = [s.strip() for s in ENV("CHAT_OPERATOR_NAMES", "").split(",") if s.strip()]
 MEMORY_EXTRA = [s.strip() for s in ENV("CHAT_MEMORY_BLOCK", "").split(",") if s.strip()]
 CONV_IDLE_S = 5 * 60         # conversation terminée après 5 min sans message
@@ -169,6 +172,12 @@ def mentions(text, name):
     if not name:
         return False
     return re.search(r"(?<![A-Z0-9_])" + name_pattern(name) + r"(?![A-Z0-9_])", text.upper()) is not None
+
+
+def cites_me(text):
+    """Le texte cite-t-il le bot : son pseudo (« _ » ou espace facultatif : « alix claude », « alixclaude ») ou
+    un de ses surnoms (« alix ») ? Un surnom n'est jamais l'opérateur : le bot répond en personnage."""
+    return bool(PSEUDO) and (mentions(text, PSEUDO) or any(mentions(text, a) for a in PSEUDO_ALIASES))
 
 
 def same_text(a, b):
@@ -560,7 +569,7 @@ class Agent:
             self.claude_seen[bot] = now
         # un bot n'est « adressé » que s'il cite le pseudo, sauf l'autre bot Claude pendant une discussion
         # (borné par CLAUDE_MAX_EXCHANGES puis une pause) ; les autres bots : anti-boucle
-        addressed = bool(PSEUDO) and (mentions(m["text"], PSEUDO) or
+        addressed = bool(PSEUDO) and (cites_me(m["text"]) or
                                       ((not bot or claude) and now - self.replied.get(name.upper(), 0) < FOLLOW_UP_S))
         if claude and addressed:
             self.claude_talk[bot] = now
@@ -799,14 +808,16 @@ class Agent:
             if j and j.group(2).upper() == "LEFT":
                 groups.pop(memory.player_key(j.group(1)), None)   # parti depuis : trop tard pour lui répondre
                 continue
-            if m.get("system") or m.get("sent") or not m.get("from") or is_self(m["from"]) or self.is_bot(m["from"]):
+            b = self.is_bot(m["from"]) if m.get("from") else None
+            if m.get("system") or m.get("sent") or not m.get("from") or is_self(m["from"]) or \
+                    (b and b not in CLAUDE_BOTS):          # l'autre bot Claude est rattrapé aussi (anti-boucle gardé)
                 continue
             t = _ts(m.get("ts"))
             key = self.msg_key(m)
             if not t or now - t > CATCHUP_MAX_AGE_S or key in self.catchup_done:
                 continue
             mine = replies.get(memory.player_key(m["from"]), [])
-            if not (mentions(m["text"], PSEUDO) or any(0 <= t - x <= FOLLOW_UP_S for x in mine)):
+            if not (cites_me(m["text"]) or any(0 <= t - x <= FOLLOW_UP_S for x in mine)):
                 continue
             if any(x >= t - 1 for x in mine):
                 continue                                   # il a eu une réponse après ce message
@@ -941,7 +952,7 @@ class Agent:
         bot_kind = ("claude" if bot in CLAUDE_BOTS else "rival") if bot else None
         kw = dict(stats=load_stats(), memory=self.memory_context(target), kind="asked", target_name=target,
                   claude_bots=CLAUDE_BOTS, hint=a["hint"], recent_own=list(self.formulas)[-20:],
-                  directive=self.directive_for(bot_kind))
+                  directive=self.directive_for(bot_kind), aliases=PSEUDO_ALIASES)
         args = (PSEUDO, history, m, bot_kind, 1, BOT_MAX_EXCHANGES)
         self.answered[self.msg_key(m)] = now
         g = self._generate(system, args, kw)
@@ -1202,7 +1213,7 @@ class Agent:
         kw = dict(stats=load_stats(), memory=mem, kind=kind, event=p.get("label"),
                   target_name=target, claude_bots=CLAUDE_BOTS,
                   avoid=list(self.greet_texts)[-15:] if kind == "greet" else [], recent_own=list(self.formulas)[-20:],
-                  directive=self.directive_for(bot_kind))
+                  directive=self.directive_for(bot_kind), aliases=PSEUDO_ALIASES)
         max_ex = CLAUDE_MAX_EXCHANGES if bot_kind == "claude" else BOT_MAX_EXCHANGES
         args = (PSEUDO, history, m, bot_kind, (b or {}).get("count", 0) + 1, max_ex)
         if kind in ("ambient", "announce"):

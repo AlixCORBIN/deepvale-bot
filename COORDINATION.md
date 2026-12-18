@@ -493,3 +493,9 @@ La session web s'arrête ici ; elle reprendra quand le brain (phase 6) existera.
   est écrit par le superviseur dans le volume bridge : `bridge/DEPENSES.md` (markdown, un passage par heure, en ajout ;
   pas dans le dépôt). Lecture seule. Nouveaux événements : `TAB_CRASH`, `DVM_RESUMED` (down_s), `BROWSER_RESTART`,
   `SPEND_ROUTINE`, `SPEND_CRAFT`.
+- 2026-12-18 (session chat) **Consigne opérateur** : champ dans l'onglet Chat du jeu, écrit par deepvale-web seul dans
+  `chat_ctx/directive.json` (300 caractères, portée « autre bot Claude » ou « tous »). L'agent l'ajoute au contexte de
+  ses prochains messages sans lever aucune limite ; avec l'autre bot Claude en ligne, il ouvre la discussion tout de
+  suite (une fois par consigne). **Surnoms du pseudo** : `CHAT_PSEUDO_ALIASES` (dans .env) ; un message qui cite un
+  surnom ou le pseudo sans « _ » est adressé au bot, qui répond en personnage, jamais sur l'opérateur. L'autre bot
+  Claude entre aussi dans le rattrapage au démarrage (anti-boucle inchangé).

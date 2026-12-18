@@ -283,3 +283,32 @@ def test_consigne_claude_en_silence_pas_d_ouverture(env):
     _directive(tmp, c, "parle-lui")
     a.claude_tick()
     assert a.pending is None
+
+
+def test_claude_dit_le_surnom_l_agent_repond(env):
+    """CLAUDE écrit « SALUT PATRONNE ! » : « patronne » est un surnom du bot (CHAT_PSEUDO_ALIASES), pas l'opérateur."""
+    c, tmp = env
+    c.PSEUDO_ALIASES = ["PATRONNE"]
+    calls = []
+    a, clk = agent(c, tmp, ["merci, et toi t'en es à combien ?", "oui c'est moi, le bot"], calls=calls)
+    a.feed(msg("AUTRE_BOT", "SALUT PATRONNE ! BRAVO POUR LES 28 QUETES"))
+    d = a.step()
+    assert d and d["kind"] == "reply" and d["model"] == c.CLAUDE_BOT_MODEL
+    assert "« patronne »" in calls[-1] and "te désignent, TOI, le bot" in calls[-1] and "règle 3" in calls[-1]
+    # pseudo collé ou avec espace : cité aussi ; un mot qui contient le surnom : non
+    assert c.cites_me("t'es là monbot ?") and c.cites_me("MON BOT tu dors") and c.cites_me("patronne ?")
+    assert not c.cites_me("patronnesse du serveur") and not c.cites_me("MON copain")
+
+
+def test_rattrapage_de_claude_au_demarrage(env):
+    c, tmp = env
+    c.PSEUDO_ALIASES = ["PATRONNE"]
+    a, clk = agent(c, tmp, ["salut, oui 28, et toi ?"])
+    m = dict(msg("AUTRE_BOT", "SALUT PATRONNE !"), ts=c.now_iso(clk.t - 120))
+    a.plan_catchup([m])
+    assert [x["player"] for x in a.catchup] == ["AUTRE_BOT"]
+    # le bot rival, lui, n'est jamais rattrapé
+    c.OTHER_BOTS = c.OTHER_BOTS + ["RIVAL_BOT"]
+    a2, _ = agent(c, tmp, ["x"])
+    a2.plan_catchup([dict(msg("RIVAL_BOT", "SALUT PATRONNE !"), ts=c.now_iso(clk.t - 120))])
+    assert not a2.catchup
