@@ -3,6 +3,20 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+## 2026-12-18 17:55 : volcan et sac, mesures
+
+- **HIKER'S PACK** acheté à 16:43 par la routine dépenses (sac 3.694 -> 8.763 ; SCAVENGER POUCH fabriquée juste avant).
+  Gain réel isolé pas mesurable proprement : le volcan s'est ouvert en même temps et les quêtes ont occupé l'heure.
+  Gain total 16:43 -> 17:45 : 204.747 pièces/h (quêtes et un arrêt de Chromium compris).
+- **Obsidian Shelf** : test 16:05 -> 16:24, ~310.000 pièces/h (Quartz Cavern ~150.000/h) ; mesure DVM sur la durée :
+  89 pièces/s prévues, 10,1 cristaux/case, trajet 40 s (Quartz Cavern 74/s avec le nouveau sac). Blocage 16:29 :
+  cases jugées inaccessibles (5 min sans gain) ; corrigé côté superviseur (nouvel essai, puis champ écarté 2 h, le mode
+  argent passe au suivant). **Mesure d'une heure interrompue** : retrait du serveur à 17:53, volcan de nouveau fermé.
+- Heure 16:47 -> 17:46 : +213.946 pièces gagnées (~219.000/h), surtout des quêtes sur des champs normaux (LANTERN
+  ORDER, THE OLD RECIPE) ; ce n'est pas une mesure du volcan.
+- Goulot suivant : FORGE BARREL (100.000 places, 250.000, boutique `keep` du volcan, non gérée par DVM) ; SACRED GATE
+  (600.000, il faut 2 M en main pour la règle des 30 %).
+
 ## 2026-12-18 13:10 : MAPLE PICKAXE, gain réel mesuré
 
 Conditions identiques : mode argent (Quartz Cavern surtout), CHALLENGE CHARM, convoyeur 16, SERVER 1, aucune quête
