@@ -3,6 +3,25 @@
 Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : toutes les heures et après chaque achat ou
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
+
+## 2026-12-19 12:21 : SACRED GATE ouverte (chemin de la montagne sacrée corrigé)
+
+- **Symptôme** : `dvm_buy mount` en échec depuis le 18/12 22:48 (BUY_FAIL « aucun chemin depuis les arrivées des
+  zones ouvertes », 31 fois le 19/12).
+- **Cause** : la porte (grille à x 117, z 121, au pied de l'escalier) est sur la montagne sacrée, que **rien ne relie
+  à pied** aux zones ouvertes. Un joueur y monte par une **échelle au bout du pont de corde du volcan** (E au pied,
+  y = 20). DVM ne connaissait pas l'échelle et ne pouvait pas non plus suivre le pont :
+  1. les cases du pont sont de la lave sous un tablier : DVM écartait toute lave, le jeu la rend praticable quand la
+     case a un tablier (`deck`), y compris la dalle de basalte sur la coulée ;
+  2. les poteaux de rambarde (rayon 0,1), gonflés en carrés, fermaient le pont (en diagonale, 2,5 de large) ;
+  3. un pas en diagonale passait au milieu d'un poteau de bout de rambarde (bloqué en 92,8 ; -154).
+- **Correction (DVM ac-31)** : cases avec tablier praticables (même règle que le jeu) ; poteaux fins en distance ronde
+  et pas refusés à travers un poteau ; route par l'échelle pour la SACRED GATE (arrivée du volcan, pont, E, attente
+  de la fin de la montée, puis 8 cases jusqu'à la grille). Trajets existants vérifiés inchangés (Obsidian 38,
+  Charred 35, Pyrite 42, Emerald 77, Hot Spring 34, Quartz 45, boutique du donjon 65 cases).
+- **Essai** : `dvm_scout mount` ok (porte atteinte en ~26 s), puis **achat à 12:21:08, 600.000** (8.285.746 ->
+  7.685.746). Le champ de la montagne sacrée est à 10 cases de l'arrivée de la montagne : à mesurer.
+
 ## 2026-12-18 20:55 : FORGE BARREL, gain réel ; nouveau goulot = convoyeur
 
 - **FORGE BARREL** achetée à 19:52:48 (250.000 ; boutique du donjon du volcan, DVM ac-22) : sac 8.763 -> 144.922.
