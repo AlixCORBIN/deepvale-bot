@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-31"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-32"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -927,6 +927,8 @@ class Supervisor:
                 self.cdp.eval("JSON.stringify(window.DVM.money(true))")
                 self.event("DVM_MONEY", on=True, why="mode argent > quête", quest_h=quest_h, money_h=v.get("money"))
             return
+        if f in FIELDS:
+            self.quest_side_goals(plan, now)          # fabriquer / boire : aussi hors mode argent (19/12)
         if f in FIELDS and f != self.field:
             self.cdp.eval(build("dvm_set", ["field"] + f.split()))
             self.field = f
