@@ -4,6 +4,20 @@ Routine d'Alix du 2026-12-17 (détail dans CLAUDE.md, « Routine goulot ») : to
 quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres mesurés (journal de DVM, argent du jeu).
 
 
+
+## 2026-12-19 18:25 : quêtes du bambou débloquées (pas un problème de chemin)
+
+- **Symptôme** : BAMBOO WALL (bram, débloque la compétence GIANT) et HIGHLAND MIX (goro) jamais faites ; le
+  superviseur logue « replan : quête None » toutes les 10 min depuis le 18/12 au soir, le bot reste aux Hot Spring Rocks.
+- **Vérifié** : zone du bambou ouverte (zone 2, gate), champ bien localisé (x -105..-87, z -69..-54), chemin de 45
+  cases depuis l'arrivée de l'érable : l'accès n'a jamais été bloqué.
+- **Cause exacte** : `DVM.questFields`, liste des champs permis aux quêtes, était écrite à la main (quartz, amethyst,
+  emerald, prism, onsen) : le bambou n'y était pas, donc `questPlan` écartait les deux quêtes.
+- **Correction (DVM ac-32)** : champs des quêtes = toutes les zones ouvertes (`fieldOpen`, même règle que le mode
+  argent). Et le superviseur commande aussi hors mode argent les objectifs annexes (HIGHLAND MIX : boire 1 extractW).
+- **Essai** : arrivée et farm au bambou à 18:23 ; après le premier sac, HIGHLAND MIX 10.770/15.000 et BAMBOO WALL
+  10.770/17.000. Trajets vérifiés inchangés (volcan, montagne, Emerald, Hot Spring, Quartz, boutique du donjon).
+
 ## 2026-12-19 12:21 : SACRED GATE ouverte (chemin de la montagne sacrée corrigé)
 
 - **Symptôme** : `dvm_buy mount` en échec depuis le 18/12 22:48 (BUY_FAIL « aucun chemin depuis les arrivées des
