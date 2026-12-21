@@ -598,3 +598,16 @@ def test_boosts_avant_le_ramassage():
     js = open(p, encoding="utf-8").read()
     farm = js[js.index("async function farm()"):js.index("function boostTick()")]
     assert farm.index("boostTick();") < farm.index("chasePetals()") < farm.index("await grab(it)")
+
+
+def test_stalled_achat_en_attente_des_quetes_n_alerte_pas():
+    for attente, n in ((True, 0), (False, 1)):
+        sup, evs, _ = make([])
+        sup.goal = "scepter"
+        t0 = 1_800_000_000.0
+        sup.active = True
+        for i in range(63):
+            sup.status = {"coinsPerS": 200, "questState": {}, "goalWait": attente, "goalRaw": {"whiteCore": 1}, "orbHP": 5, "crafted": 1}
+            sup.cdp.replies = [1_000_000 + i * 12000]
+            sup.watchdog(False, t0 + 60 * i)
+        assert len([1 for k, kw in evs if k == "STALLED" and kw["what"] == "goal"]) == n

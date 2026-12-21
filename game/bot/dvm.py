@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-40"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-41"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -547,7 +547,7 @@ class Supervisor:
             if kinds == {"hatch"} and st.get("nest"):
                 played = False
             else:
-                played = (q.get("title") == hold and not self.goal) or bool(kinds) and kinds <= {"craft", "use", "hatch"}
+                played = (q.get("title") == hold and (not self.goal or bool(st.get("goalWait")))) or bool(kinds) and kinds <= {"craft", "use", "hatch"}
             if not old or old["sig"] != sig or not played:
                 w["quests"][c] = {"sig": sig, "t": now}
             elif now - old["t"] >= STALL_S:
@@ -556,7 +556,7 @@ class Supervisor:
                             quest=q.get("title"), p=q.get("p"))
         if self.goal:
             sig, old = json.dumps([self.goal, st.get("goalRaw"), st.get("orbHP"), st.get("crafted")], sort_keys=True), w["goal"]
-            if not old or old["sig"] != sig:
+            if not old or old["sig"] != sig or st.get("goalWait"):      # quêtes courtes d'abord : l'achat attend son tour
                 w["goal"] = {"sig": sig, "t": now}
             elif now - old["t"] >= STALL_S:
                 self._alert(w, "goal", now, f"la préparation de l'achat {self.goal} n'avance plus depuis 1 h (manque : {st.get('goalRaw')}).", goal=self.goal)
