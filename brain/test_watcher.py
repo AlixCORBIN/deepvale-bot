@@ -10,7 +10,8 @@ def make(tmp_path, monkeypatch):
     b = tmp_path / "bridge"
     (b / "inbox").mkdir(parents=True)
     for k, v in {"BRIDGE": b, "EVENTS": b / "events.log", "STATUS": b / "status.json",
-                 "STATE": b / "brain_state.json", "RUNS": b / "brain_runs", "INBOX": b / "inbox"}.items():
+                 "STATE": b / "brain_state.json", "RUNS": b / "brain_runs", "INBOX": b / "inbox",
+                 "HEARTBEAT": b / "control" / "session_heartbeat"}.items():      # le vrai mettrait le watcher en observation
         monkeypatch.setattr(w, k, str(v))
     (b / "events.log").write_text("")
     return w.Watcher(), b
@@ -52,7 +53,7 @@ def test_debounce_et_lot(tmp_path, monkeypatch):
     x.step()
     assert runs == []                                # fenêtre de 10 s
     x.first_pending -= 11
-    x.last_run_t -= w.MIN_GAP_S + 1                 # délai réglable : le test suit la constante
+    x.last_run_t -= 200
     x.step()
     assert runs == [("prioritaire", ["NEW_ITEM", "STUCK"])]
 
@@ -141,3 +142,17 @@ def test_ordre_alix_hors_quota(tmp_path, monkeypatch):
     x.first_pending -= 11
     x.step()
     assert runs == ["critique"]
+
+
+def test_stalled_reveille_le_brain_meme_en_session(tmp_path, monkeypatch):
+    x, b = make(tmp_path, monkeypatch)
+    monkeypatch.setattr(w, "session_active", lambda: True)
+    runs = []
+    monkeypatch.setattr(x, "run", lambda cls, batch, observe=False: runs.append((cls, observe)) or True)
+    with open(b / "events.log", "a") as f:
+        f.write(json.dumps({"ts": "x", "type": "STALLED", "data": {"what": "income"}}) + "\n")
+    x.last_run_t = time.time() - 200
+    x.step()
+    x.first_pending -= 11
+    x.step()
+    assert runs == [("critique", True)]
