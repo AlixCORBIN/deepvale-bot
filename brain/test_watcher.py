@@ -52,7 +52,7 @@ def test_debounce_et_lot(tmp_path, monkeypatch):
     x.step()
     assert runs == []                                # fenêtre de 10 s
     x.first_pending -= 11
-    x.last_run_t -= 200
+    x.last_run_t -= w.MIN_GAP_S + 1                 # délai réglable : le test suit la constante
     x.step()
     assert runs == [("prioritaire", ["NEW_ITEM", "STUCK"])]
 
