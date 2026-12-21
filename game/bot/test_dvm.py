@@ -588,3 +588,13 @@ def test_nouvelle_macro_reinjectee_apres_reload(monkeypatch):
     sup.active, sup.field = True, "Quartz Ring"
     sup.poll()
     assert n == ["Quartz Ring"]
+
+
+def test_boosts_avant_le_ramassage():
+    # 22/12 : un champ où les objets tombent sans arrêt ne laissait jamais boire les potions ni poser les totems
+    p = next((x for x in ("/opt/guard/dvm/dvm.js", os.path.join(os.path.dirname(__file__), "../../guard/dvm/dvm.js")) if os.path.exists(x)), None)
+    if not p:
+        pytest.skip("macro absente (jamais publiée)")
+    js = open(p, encoding="utf-8").read()
+    farm = js[js.index("async function farm()"):js.index("function boostTick()")]
+    assert farm.index("boostTick();") < farm.index("chasePetals()") < farm.index("await grab(it)")
