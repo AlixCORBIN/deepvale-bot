@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-39"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-40"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -47,6 +47,7 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
 # au gain prudent (convoyeur : la formule de DVM n'est pas réduite, d'où les 60 % de 24 h).
 RESERVE, MAX_SHARE = 2000, 0.60
 PAYBACK_H = 24
+SELL_LV_MAX = 60          # garde-fou de saisie ; le budget (DVM.canSpend) et le remboursement décident
 PAYBACK_RAW_S = int(PAYBACK_H * 3600 * 0.6)
 STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1 h, 60 % de la prévision
 # EXCEPTION VOLCAN (Alix, 18/12, accord du dev) : les retraits de l'anti-triche au volcan sont un bug connu, accepté ;
@@ -106,7 +107,7 @@ def build(op, args):
         return "window.DVM ? window.DVM.status() : 'NODVM'"
     if op == "dvm_upgrade" and not args:
         return "window.DVM && window.DVM.upgrade(), 'ok'"
-    if op == "dvm_upgrade" and len(args) == 1 and args[0].isdigit() and 1 <= int(args[0]) <= 30:
+    if op == "dvm_upgrade" and len(args) == 1 and args[0].isdigit() and 1 <= int(args[0]) <= SELL_LV_MAX:
         return f"(window.DVM.upTo = {int(args[0])}, 'ok')"      # fait par DVM à son prochain passage à la base
     if op == "dvm_set" and args and args[0] == "boosts":
         val = parse_value("boosts", args[1:])
@@ -760,7 +761,7 @@ class Supervisor:
                 continue
             if o.get("kind") == "convoyeur":
                 lv = int(o.get("level") or 0)
-                if 1 <= lv <= 30:
+                if 1 <= lv <= SELL_LV_MAX:
                     self.cdp.eval(build("dvm_upgrade", [str(lv)]))
                     o["décision"] = "commandé (DVM achète au prochain passage à la borne)"
                     bought.append(o)

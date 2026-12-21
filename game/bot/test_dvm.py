@@ -351,7 +351,7 @@ def test_banfields_exclut_quete_et_depart():
 
 def test_dvm_upgrade_niveau_vise():
     assert dvm.build("dvm_upgrade", ["16"]) == "(window.DVM.upTo = 16, 'ok')"
-    for bad in (["0"], ["31"], ["16;x"], ["16", "17"]):
+    for bad in (["0"], ["61"], ["16;x"], ["16", "17"]):
         with pytest.raises(ValueError):
             dvm.build("dvm_upgrade", bad)
 
