@@ -17,13 +17,14 @@ NAME_RE = re.compile(r"[^A-Z0-9 '\-]")
 
 EXPR = r"""(() => { const M = window.__mine; if (!M || !M.state || !M.QUEST_CHAINS) return null;
   const FN = id => { const f = (M.FIELDS || []).find(x => x.id === id); return f ? f.name : null; };
-  const chains = M.QUEST_CHAINS.map(C => { const s = M.state.quests[C.id] || {}; const Q = C.quests[s.i];
+  const QAT = (C, i) => C.quests[i] || (C.gen && i >= C.quests.length ? C.gen(i - C.quests.length) : undefined);
+  const chains = M.QUEST_CHAINS.map(C => { const s = M.state.quests[C.id] || {}; const Q = QAT(C, s.i), N1 = QAT(C, s.i + 1);
     return { id: C.id, npc: C.npc, st: s.st, i: s.i, p: s.p || [],
       q: Q ? { title: Q.title, reward: Q.reward || 0, items: Q.items || null,
                goals: Q.goals.map(g => ({ t: g.t, n: g.n, field: g.field ? FN(g.field) : null, ore: g.ore || null,
                                           mat: g.mat || null })) } : null,
       done: C.quests.slice(0, s.i).map(x => [x.title, x.reward || 0]),
-      next: C.quests[s.i + 1] ? [C.quests[s.i + 1].title, C.quests[s.i + 1].reward || 0] : null }; });
+      next: N1 ? [N1.title, N1.reward || 0] : null }; });
   const D = window.DVM;
   return JSON.stringify({ chains, skills: M.state.skillsOn || [], coins: M.state.coins, mats: M.state.mats,
     bagCap: M.bagCap ? M.bagCap() : null,

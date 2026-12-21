@@ -470,3 +470,20 @@ def test_routine_multiplicateurs_selon_esperance():
     assert d({"kind": "tirage", "payback_h": 2, "why": None}, g, False).startswith("autorisé") and g["draw"]
     assert d({"kind": "oeuf", "name": "ŒUF DU NID (couvaison 24 h)", "payback_h": 27, "why": None}, g, False).startswith("autorisé") and g["eggs"]
     assert d({"kind": "forge", "payback_h": 5}, g, False).startswith("objectif")
+
+
+def test_quete_sans_champ_fabrique_puis_boit():
+    # 21/12 : VALLEY AND PEAK et DEEP SILK figées deux jours, il ne restait qu'un tonicKeen et un fertilizer à boire
+    sup, evs, d = make([])
+    sup.money = False
+    plan = {"field": None, "quest": "VALLEY AND PEAK",
+            "rest": [{"t": "use", "mat": "tonicKeen", "left": 1, "have": 0, "quest": "VALLEY AND PEAK"},
+                     {"t": "use", "mat": "fertilizer", "left": 1, "have": 0, "quest": "DEEP SILK"}]}
+    sent = []
+    sup.cdp.replies = [json.dumps(plan), "ok", 0, None, "ok", 0, None]
+    orig = sup.cdp.eval
+    sup.cdp.eval = lambda js, **k: (sent.append(js), orig(js, **k))[1]
+    sup.replan(time.time() + 10_000)
+    g = [e[1]["mat"] for e in evs if e[0] == "QUEST_GOAL"]
+    assert g == ["tonicKeen", "fertilizer"]
+    assert sum("dvm_craft" in js or "craftOrder" in js or "tonicKeen" in js for js in sent) >= 2

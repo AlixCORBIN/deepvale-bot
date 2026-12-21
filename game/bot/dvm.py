@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-32"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-35"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -512,7 +512,10 @@ class Supervisor:
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
                 o["décision"] = self.spend_special(o, gates, override)
                 continue
-            if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= 6)):
+            # Seuil de remboursement : 6 h ; 48 h pour un achat sous 5 % de l'argent (21/12, Alix : 25 M dormaient, rien
+            # ne passait les 6 h ; l'argent qui dort ne rapporte rien). Les plafonds 30 % / réserve restent ceux de DVM.
+            pb_max = 48 if (o.get("cost") or 0) <= 0.05 * float(d.get("coins") or 0) else 6
+            if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
                 o["décision"] = "pas rentable"
                 continue
             miss = o.get("missing") or []
@@ -871,6 +874,8 @@ class Supervisor:
                 self.cdp.eval("JSON.stringify(window.DVM.money(true))")
                 self.event("DVM_MONEY", on=True, why=f"champ de la quête écarté ({f})")
             return
+        if plan.get("side") or (f is None and plan.get("rest")):
+            self.quest_side_goals(plan, now)          # plus rien à miner : fabriquer / boire seulement (21/12)
         if self.money:
             # Règle d'Alix : quête contre mode argent, en pièces/h (récompense étalée sur le temps pour la finir).
             if f not in FIELDS:
@@ -940,7 +945,11 @@ class Supervisor:
         aux boosts de DVM). Une commande par objet toutes les 30 min au plus."""
         done = getattr(self, "_side_t", {})
         self._side_t = done
-        for r in plan.get("rest") or []:
+        seen = set()
+        for r in (plan.get("rest") or []) + (plan.get("side") or []):
+            if not isinstance(r, dict) or (r.get("t"), r.get("mat")) in seen:
+                continue
+            seen.add((r.get("t"), r.get("mat")))
             mat, left = r.get("mat"), int(r.get("left") or 0)
             if not (isinstance(mat, str) and IDENT.match(mat)) or left <= 0 or now - done.get((r.get("t"), mat), 0) < 1800:
                 continue
@@ -950,6 +959,13 @@ class Supervisor:
                 elif r.get("t") == "use":
                     self.cdp.eval(f"(window.DVM.boosts = [...new Set([...(window.DVM.boosts || []), {json.dumps(mat)}])]"
                                   f".filter(k => window.__mine.CONSUMABLES[k]), 'ok')")
+                    # à boire mais pas en stock : le fabriquer d'abord (21/12 : tonicKeen et fertilizer à 0, quêtes figées)
+                    try:
+                        have = int(self.cdp.eval(f"window.__mine.state.mats[{json.dumps(mat)}] | 0") or 0)
+                    except (TypeError, ValueError):
+                        have = 0
+                    if have < left <= 100:
+                        self.cdp.eval(build("dvm_craft", [mat, str(left - have)]))
                 else:
                     continue
             except Exception:
@@ -998,16 +1014,19 @@ class Supervisor:
             for q in ids:
                 J = json.dumps(q)
                 title = self.cdp.eval(f"(() => {{ const M = window.__mine, C = M.QUEST_CHAINS.find(c => c.id === {J}); "
-                                      f"const Q = C && C.quests[M.state.quests[{J}].i]; return Q ? Q.title : ''; }})()")
+                                      f"const i = M.state.quests[{J}].i, Q = C && (C.quests[i] || (C.gen && C.gen(i - C.quests.length))); return Q ? Q.title : ''; }})()")
                 raw = self.cdp.eval(f"window.DVM.questTurnIn({J})", timeout=240, wait=True)
                 r = json.loads(raw) if raw else {"ok": False, "why": "pas de réponse"}
-                if r.get("ok"):
+                if r.get("ok") and r.get("accepted"):
+                    self.event("QUEST_ACCEPTED", npc=q, next=r.get("next"))
+                elif r.get("ok"):
                     self.event("QUEST_TURNED_IN", npc=q, quest=str(title or "")[:40], reward=r.get("reward"),
                                next=r.get("next"))
                     if self.on_turn_in:
                         self.on_turn_in(str(title or ""), r.get("reward"))
                 else:
-                    self.quest_retry[q] = time.time() + 1800
+                    # acceptation impossible (chaîne verrouillée) : ne pas y retourner toutes les 30 min
+                    self.quest_retry[q] = time.time() + (21600 if "acceptation" in str(r.get("why")) else 1800)
                     self.event("QUEST_TURNIN_FAIL", npc=q, why=str(r.get("why"))[:80])
             plan = json.loads(self.cdp.eval("window.DVM.questPlan()") or "{}")
             field = plan.get("field") if self.field_ok(plan.get("field")) else field0
