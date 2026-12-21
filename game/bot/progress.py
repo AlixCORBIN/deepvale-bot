@@ -57,7 +57,7 @@ def shop_next(coins, mats, path=None):
             continue
         miss = {k: n - (mats or {}).get(k, 0) for k, n in (t.get("items") or {}).items() if (mats or {}).get(k, 0) < n}
         need = max(0, t.get("coins", 0) - (coins or 0))
-        share = max(0, math.ceil(t.get("coins", 0) / 0.3) - (coins or 0))     # règle des 30 %
+        share = max(0, math.ceil(t.get("coins", 0) / 0.6) - (coins or 0))     # règle des 60 % (22/12)
         out.append({"item": name(t.get("name")), "price": t.get("coins"), "missing_items": miss,
                     "missing_coins": need, "coins_needed_30pct": share})
     return out[:8]

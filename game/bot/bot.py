@@ -324,8 +324,7 @@ class Bot:
                     if self.dvm.volcano_recent(field):
                         self.dvm.volcano_loss(a, field)          # exception volcan : compté, pas bloquant
                     else:
-                        self.dvm.server_rejected({"adj": a, "field": field}, (self.dvm.status or {}).get("phase"))
-                        self.dvm.blocked = "server_rejected"
+                        self.dvm.server_rejected({"adj": a, "field": field}, (self.dvm.status or {}).get("phase"), field)
         if time.time() - self._lb_t > 300:
             self._lb_t = time.time()
             self.write_leaderboard()
@@ -1230,6 +1229,7 @@ class Bot:
                 self.pause("STOP")
             time.sleep(2)
             return
+        self.dvm.watchdog(self.paused)
         if self.dvm.active:
             self.dvm_tick()
             return

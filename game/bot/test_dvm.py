@@ -198,27 +198,46 @@ def test_buy_refus_relance_dvm_arrete():
 
 # ---- v2 (ac-10) : cristaux retirés par le serveur, mode argent, défi, nouveaux réglages ----
 
-def test_cristaux_retires_par_le_serveur_arret_et_blocage():
-    sup, evs, d = make([status(drops=[{"quand": "19:00:00", "perdu": 300, "phase": "farm"}], phase="farm"), "ok"])
-    sup.active = True
-    sup.t_replan = time.time()
-    sup.poll()
-    fails = [kw for k, kw in evs if k == "DVM_FAIL"]
-    assert fails and fails[0]["reason"] == "server_rejected" and fails[0]["phase"] == "farm"
+def _rejet(sup, champ):
+    sup.go_home = lambda: None
+    sup.server_rejected({"perdu": 300}, "farm", champ)
+
+
+def test_retrait_hors_volcan_interdit_le_champ_et_continue(monkeypatch):
+    sup, evs, d = make([])
+    starts = []
+    monkeypatch.setattr(sup, "start", lambda f: starts.append(f))
+    _rejet(sup, "Bamboo Grove")
+    assert sup.settings["banFields"] == ["bamboo"] and starts == ["Quartz Ring"] and not sup.blocked
+    assert [k for k, _ in evs] == ["FIELD_REJECTED"]
+    assert "Bamboo Grove" in open(os.path.join(d, "outbox", os.listdir(os.path.join(d, "outbox"))[0])).read()
+    _rejet(sup, "Bamboo Grove")                    # même champ, retrait différé : toujours pas d'arrêt, pas de 2e message
+    assert not sup.blocked and len(os.listdir(os.path.join(d, "outbox"))) == 1
+
+
+def test_deuxieme_champ_retire_en_24h_arrete_dvm(monkeypatch):
+    sup, evs, d = make([])
+    monkeypatch.setattr(sup, "start", lambda f: None)
+    _rejet(sup, "Bamboo Grove")
+    _rejet(sup, "Quartz Cavern")
     assert sup.blocked == "server_rejected" and not sup.active
+    assert [kw["reason"] for k, kw in evs if k == "DVM_FAIL"] == ["server_rejected"]
     assert os.path.exists(os.path.join(d, "control", "dvm_blocked"))
+    monkeypatch.undo()
     with pytest.raises(RuntimeError):
-        sup.start("Quartz Ring")              # aucune relance sans accord d'Alix
+        sup.start("Quartz Ring")
 
 
-def test_meme_perte_signalee_une_seule_fois():
+def test_meme_perte_signalee_une_seule_fois(monkeypatch):
     drop = [{"quand": "19:00:00", "perdu": 300, "phase": "farm"}]
     sup, evs, _ = make([status(drops=drop), "ok", status(drops=drop)])
+    n = []
+    monkeypatch.setattr(sup, "server_rejected", lambda *a: n.append(a))
     sup.active, sup.t_replan = True, time.time()
     sup.poll()
     sup.t_status = 0
     sup.poll()
-    assert [k for k, _ in evs].count("DVM_FAIL") == 1
+    assert len(n) == 1 and n[0][2] == "Quartz Ring"
 
 
 def test_dvm_money_garde_le_mode():
@@ -487,3 +506,76 @@ def test_quete_sans_champ_fabrique_puis_boit():
     g = [e[1]["mat"] for e in evs if e[0] == "QUEST_GOAL"]
     assert g == ["tonicKeen", "fertilizer"]
     assert sum("dvm_craft" in js or "craftOrder" in js or "tonicKeen" in js for js in sent) >= 2
+
+
+# ---- alerte STALLED, compte rendu, achat visé (22/12) ----
+
+def _veille(sup, minutes, gain_par_min, pred_s, quests=None, t0=1_800_000_000.0, nest=None):
+    """Déroule n minutes de surveillance."""
+    sup.active = True
+    for i in range(minutes + 1):
+        sup.status = {"coinsPerS": pred_s, "questState": quests or {}, "nest": nest}
+        sup.cdp.replies = [1_000_000 + i * gain_par_min]
+        sup.watchdog(False, t0 + 60 * i)
+
+
+def test_stalled_gain_sous_60_pour_cent_pendant_1h():
+    sup, evs, d = make([])
+    _veille(sup, 61, 5000, 200)                    # 300.000/h contre 720.000 prévues
+    st = [kw for k, kw in evs if k == "STALLED"]
+    assert len(st) == 1 and st[0]["what"] == "income" and st[0]["real_h"] == 300000
+    assert len(os.listdir(os.path.join(d, "outbox"))) == 1
+    ok, evs2, _ = make([])
+    _veille(ok, 61, 9000, 200)                     # 540.000/h : 75 %, rien
+    assert evs2 == []
+
+
+def test_stalled_pas_avant_1h_ni_en_pause():
+    sup, evs, _ = make([])
+    _veille(sup, 50, 0, 200)
+    assert evs == []
+    sup.watchdog(True, 1_800_000_000.0 + 60 * 51)
+    assert sup.watch["samples"] == []
+
+
+def test_stalled_quete_figee_mais_pas_celle_qui_attend():
+    q = {"bram": {"title": "VALLEY AND PEAK", "st": 1, "p": [5, 1], "goals": [{"t": "mine", "n": 5}, {"t": "use", "n": 2, "mat": "tonicKeen"}]},
+         "goro": {"title": "WHITE BAMBOO", "st": 1, "p": [0], "goals": [{"t": "mine", "n": 32000}]},
+         "golem": {"title": "NUMBER ONE", "st": 1, "p": [0], "goals": [{"t": "hatch", "n": 1}]}}
+    sup, evs, _ = make([])
+    _veille(sup, 62, 12000, 200, q, nest={"t0": 1, "dur": 86400})
+    assert [kw["quest"] for k, kw in evs if k == "STALLED"] == ["VALLEY AND PEAK"]
+    sup.money_hold = {"quest": "WHITE BAMBOO", "field": "Bamboo Grove"}
+    _veille(sup, 62, 12000, 200, q, t0=1_800_010_000.0, nest={"t0": 1, "dur": 86400})
+    assert "WHITE BAMBOO" in [kw["quest"] for k, kw in evs if k == "STALLED"]
+
+
+def test_achat_vise_achete_des_que_possible(monkeypatch):
+    sup, evs, d = make([])
+    sup.command("dvm_goal", ["scepter"])
+    assert sup.goal == "scepter" and json.load(open(os.path.join(d, "dvm_active.json")))["goal"] == "scepter"
+    got = []
+    monkeypatch.setattr(sup, "buy", lambda i: (got.append(i), "ok")[1])
+    sup.cdp.replies = ["matériaux manquants : relic 0/1"]
+    sup.goal_check({"phase": "farm"}, 1000.0)
+    assert not got
+    sup.cdp.replies = [None]
+    sup.goal_check({"phase": "farm"}, 2000.0)
+    assert got == ["scepter"] and sup.goal is None
+
+
+def test_deux_fabrications_de_quete_ne_s_ecrasent_pas():
+    # 21/12 : dvm_craft remplaçait la commande, le fertilizer effaçait le tonicKeen
+    sup, evs, _ = make([])
+    sup.cdp.replies = ["ok", 0, "ok", "ok", 0, "ok"]
+    sup.quest_side_goals({"quest": "X", "rest": [{"t": "use", "mat": "tonicKeen", "left": 1}, {"t": "use", "mat": "fertilizer", "left": 1}]}, 5000.0)
+    assert len([c for c in sup.cdp.calls if "addCraft" in c]) == 2 and not any("DVM.craft =" in c for c in sup.cdp.calls)
+
+
+def test_compte_rendu_a_20h_une_fois():
+    sup, evs, d = make([])
+    t = time.mktime((2026, 12, 22, 20, 1, 0, 0, 0, -1))
+    _veille(sup, 3, 12000, 200, t0=t)
+    assert [k for k, _ in evs].count("DAILY_REPORT") == 1
+    txt = json.load(open(os.path.join(d, "outbox", os.listdir(os.path.join(d, "outbox"))[0])))["text"]
+    assert len(txt.split("\n")) == 10

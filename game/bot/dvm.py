@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-35"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-36"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -43,7 +43,12 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             "chalCharms": ("bool",), "boosts": ("idents",),
             # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
             "banFields": ("fieldids",)}
-RESERVE, MAX_SHARE = 2000, 0.30
+# Règle d'autonomie du 22/12 : 60 % de l'argent par achat, réserve de 10 % (tenue par DVM.canSpend), remboursement < 24 h
+# au gain prudent (convoyeur : la formule de DVM n'est pas réduite, d'où les 60 % de 24 h).
+RESERVE, MAX_SHARE = 2000, 0.60
+PAYBACK_H = 24
+PAYBACK_RAW_S = int(PAYBACK_H * 3600 * 0.6)
+STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1 h, 60 % de la prévision
 # EXCEPTION VOLCAN (Alix, 18/12, accord du dev) : les retraits de l'anti-triche au volcan sont un bug connu, accepté ;
 # ils sont comptés (VOLCANO_LOSS, bridge/volcano_losses.jsonl), pas bloquants. Ailleurs : arrêt immédiat.
 VOLCANO_FIELDS = ("Obsidian Shelf", "Charred Grove", "Pyrite Steps")
@@ -178,7 +183,8 @@ def kill_browser():
 
 class Supervisor:
     def __init__(self, bridge, event, log, cdp=None):
-        self.bridge, self.event, self.log = bridge, event, log
+        self.bridge, self.log = bridge, log
+        self._event = event
         self.cdp = cdp or CDP()
         self.flag = os.path.join(bridge, "dvm_active.json")
         self.active, self.field = False, None
@@ -208,6 +214,9 @@ class Supervisor:
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
         self.last_volcano_t = 0.0
+        self.goal = None                # achat visé (dvm_goal <id>) : matières gardées et préparées, achat automatique
+        self.t_goal, self.t_watch, self._plan_seen = 0.0, 0.0, None
+        self.watch = self._load_watch()
         self.t_spend = time.time() - 3300   # routine dépenses : premier passage 5 min après le démarrage
         try:
             d = json.load(open(self.flag))
@@ -216,6 +225,8 @@ class Supervisor:
             self.bad_fields = {k: float(v) for k, v in (d.get("bad_fields") or {}).items()
                                if k in FIELDS and isinstance(v, (int, float))}
             self.money = bool(d.get("money"))
+            g = d.get("goal")
+            self.goal = g if isinstance(g, str) and IDENT.match(g) else None
             r = d.get("resume")
             if isinstance(r, dict) and r.get("field") in FIELDS:
                 self.resume = {"field": r["field"], "since": float(r.get("since") or time.time()), "why": str(r.get("why"))[:80]}
@@ -228,7 +239,7 @@ class Supervisor:
         with open(tmp, "w") as f:
             json.dump({"active": self.active, "field": self.field, "settings": self.settings,
                        "bad_fields": {k: v for k, v in self.bad_fields.items() if v > time.time()},
-                       "money": self.money, "resume": self.resume,
+                       "money": self.money, "goal": self.goal, "resume": self.resume,
                        "crashes": [t for t in self.crashes if t > time.time() - 86400],
                        "ts": time.strftime("%Y-%m-%dT%H:%M:%S")}, f)
         os.replace(tmp, self.flag)
@@ -279,7 +290,8 @@ class Supervisor:
         self.ensure()
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
-                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, 'ok')")
+                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.payback = {PAYBACK_RAW_S}, "
+                      f"window.DVM.goal = {J(self.goal)}, 'ok')")
         for k, v in list(self.settings.items()):      # nos réglages d'abord (ils gagnent sur ceux du navigateur)
             try:
                 self.cdp.eval(build("dvm_set", [k] + v))
@@ -290,9 +302,10 @@ class Supervisor:
         if tmp_ban:
             # champs écartés 2 h (blocage) : le mode argent ne doit pas les choisir non plus
             self.cdp.eval(f"({json.dumps(tmp_ban)}.forEach(i => window.DVM.banned.add(i)), 'ok')")
-        if self.money and not self.money_hold:
+        if self.money:
+            only = self.money_hold["field"] if self.money_hold and self.field_ok(self.money_hold.get("field")) else None
             # le mode argent choisit champ et équipement AVANT le départ (sinon le champ change en plein trajet)
-            self.cdp.eval("(window.DVM.money(true), window.DVM.on || window.DVM.start(), 'ok')")
+            self.cdp.eval(f"(window.DVM.money(true, {J(only)}), window.DVM.on || window.DVM.start(), 'ok')")
         else:
             self.cdp.eval("(window.DVM.start(), 'ok')")
         self.drops_seen = 0
@@ -382,10 +395,40 @@ class Supervisor:
             pass
         self.event("VOLCANO_LOSS", **rec)
 
-    def server_rejected(self, drop, phase):
-        """watchBag : cristaux retirés du sac par le serveur sans vente (journal de triche du compte côté serveur).
-        Arrêt immédiat, DVM_FAIL reason=server_rejected (réveille le brain), pause du bot (self.blocked), et aucune
-        relance automatique tant que bridge/control/dvm_blocked existe (Alix le supprime après vérification)."""
+    def server_rejected(self, drop, phase, field=None):
+        """Cristaux retirés par le serveur hors volcan (règle du 22/12) : ce champ est interdit (banFields, durable), DVM
+        continue ailleurs, Alix est prévenue. Deuxième champ touché en 24 h : arrêt, DVM_FAIL reason=server_rejected,
+        pause, aucune relance tant que bridge/control/dvm_blocked existe."""
+        field = field or (self.status or {}).get("field") or self.field
+        path, now = os.path.join(self.bridge, "rejected_fields.json"), time.time()
+        try:
+            seen = {k: float(v) for k, v in json.load(open(path, encoding="utf-8")).items() if k in FIELDS}
+        except (OSError, ValueError, AttributeError):
+            seen = {}
+        others = [f for f, t in seen.items() if f != field and now - t < 86400]
+        known = now - seen.get(field, 0) < 86400
+        if field in FIELDS:
+            seen[field] = now
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(seen, f, ensure_ascii=False)
+            fid = next(i for i, n in FIELD_IDS.items() if n == field)
+            self.settings["banFields"] = sorted(set(self.settings.get("banFields", [])) | {fid})
+            self._save()
+        if field in FIELDS and not others:
+            self.event("FIELD_REJECTED", field=field, phase=phase, drop=drop)
+            if not known:
+                self.notify(f"Retrait de cristaux par le serveur à {field} (hors volcan) : champ interdit, je continue "
+                            f"ailleurs. Un deuxième champ touché en 24 h arrêterait DVM.")
+            if (self.money_hold or {}).get("field") == field:
+                self.money_hold = None
+            try:
+                self.cdp.eval("(window.DVM.stop(), 'ok')")
+                self.go_home()
+                self.active = False
+                self.start(FALLBACK_FIELD if field != FALLBACK_FIELD else "Amethyst Isle")
+            except Exception as e:
+                self.fail(f"relance après retrait : {e}")
+            return
         try:
             self.cdp.eval("window.DVM && window.DVM.stop(), 'ok'")
         except Exception:
@@ -394,11 +437,184 @@ class Supervisor:
         self._save()
         os.makedirs(os.path.dirname(self.block_path()), exist_ok=True)
         with open(self.block_path(), "w", encoding="utf-8") as f:
-            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "drop": drop}, f, ensure_ascii=False)
+            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "drop": drop, "fields": [field] + others}, f, ensure_ascii=False)
         self.blocked = "server_rejected"
         self.event("DVM_FAIL", reason="server_rejected", phase=phase, drop=drop,
-                   why="cristaux retirés du sac par le serveur sans vente : DVM arrêté, pas de relance sans accord d'Alix")
+                   why="cristaux retirés par le serveur sur un deuxième champ en 24 h : DVM arrêté, pas de relance sans accord d'Alix")
+        self.notify(f"ARRÊT : le serveur a retiré des cristaux sur un deuxième champ en 24 h ({field}, après {', '.join(others) or '?'}). "
+                    "DVM est arrêté et bloqué (bridge/control/dvm_blocked).")
         self.log(f"DVM_FAIL server_rejected : {drop} (phase {phase})")
+
+    # ------------------------------------------------------------ messages, alerte STALLED, compte rendu
+    def event(self, kind, /, **kw):
+        """Transmet l'événement et garde ce qui sert au compte rendu du jour."""
+        day = getattr(self, "watch", {}).get("day") if hasattr(self, "watch") else None
+        if day is not None:
+            if kind == "QUEST_TURNED_IN":
+                day["quests"].append([kw.get("quest"), kw.get("reward") or 0])
+            elif kind == "BUY_OK":
+                day["buys"].append(str(kw.get("name") or kw.get("id")))
+            elif kind == "SPEND_ROUTINE":
+                day["buys"] += [x for x in kw.get("bought") or [] if x.startswith("sellLv")]
+        self._event(kind, **kw)
+
+    def notify(self, text):
+        """Message pour Alix dans l'onglet Messages (bridge/outbox)."""
+        try:
+            d = os.path.join(self.bridge, "outbox")
+            os.makedirs(d, exist_ok=True)
+            p = os.path.join(d, time.strftime("%Y%m%dT%H%M%S") + f"-bot{int(time.time() * 1000) % 1000:03d}.json")
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": text}, f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            self.log(f"message non déposé : {e}")
+
+    def _load_watch(self):
+        base = {"samples": [], "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
+        try:
+            d = json.load(open(os.path.join(self.bridge, "stall_state.json"), encoding="utf-8"))
+            base.update({k: v for k, v in d.items() if k in base and isinstance(v, type(base[k]) if base[k] is not None else object)})
+        except (OSError, ValueError, AttributeError):
+            pass
+        return base
+
+    def watchdog(self, paused=False, now=None):
+        """Toutes les minutes, DVM actif ou non : gain réel contre prévision, quêtes figées, compte rendu de 20 h."""
+        now = now or time.time()
+        if now - self.t_watch < 60:
+            return
+        self.t_watch = now
+        w, st = self.watch, (self.status or {}) if self.active else {}
+        if paused:                      # pause voulue : la mesure repart de zéro à la reprise
+            w["samples"] = []
+            w["quests"] = {}
+            return
+        try:
+            total = float(self.cdp.eval("window.__mine && window.__mine.state ? Math.round(window.__mine.state.coinsAll || 0) : 0") or 0)
+        except Exception:
+            total = 0
+        last = w["samples"][-1] if w["samples"] else None
+        pred = (st.get("coinsPerS") or 0) * 3600 or (last[2] if last else 0)
+        if total > 0:
+            if last and total < last[1]:
+                w["samples"] = []
+            w["samples"].append([round(now), total, round(pred)])
+        w["samples"] = [x for x in w["samples"] if now - x[0] <= STALL_S + 300]
+        self._stall_income(w, now)
+        self._stall_quests(w, st, now)
+        self._daily(w, total, now)
+        try:
+            p = os.path.join(self.bridge, "stall_state.json")
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(w, f, ensure_ascii=False)
+            os.replace(p + ".tmp", p)
+        except OSError:
+            pass
+
+    def _alert(self, w, key, now, text, **kw):
+        if now - w["alerts"].get(key, 0) < STALL_AGAIN_S:
+            return
+        w["alerts"][key] = now
+        self.event("STALLED", what=key.split(":")[0], why=text[:300], **kw)
+        self.notify("STALLED : " + text)
+
+    def _stall_income(self, w, now):
+        S = w["samples"]
+        if len(S) < 10 or now - S[0][0] < STALL_S - 60:
+            return
+        real = (S[-1][1] - S[0][1]) / max(1, S[-1][0] - S[0][0]) * 3600
+        pred = sum(x[2] for x in S) / len(S)
+        if pred > 0 and real < STALL_RATIO * pred:
+            self._alert(w, "income", now, f"gain réel {round(real):,} pièces/h depuis 1 h, prévision {round(pred):,} ({round(100 * real / pred)} %).".replace(",", " "),
+                        real_h=round(real), forecast_h=round(pred))
+
+    def _stall_quests(self, w, st, now):
+        """Quête jouée, ou quête à qui il ne reste que fabriquer / boire / faire éclore : sans progrès depuis 1 h -> alerte.
+        Une quête qui attend son tour derrière une autre (minage) n'est pas figée ; un œuf qui couve non plus."""
+        qs = st.get("questState")
+        if not isinstance(qs, dict):
+            return
+        hold = (self.money_hold or {}).get("quest")
+        for c, q in qs.items():
+            if not q or q.get("st") != 1:
+                w["quests"].pop(c, None)
+                continue
+            sig, old = [q.get("title"), q.get("p")], w["quests"].get(c)
+            rest = [g for g, v in zip(q.get("goals") or [], q.get("p") or []) if (v or 0) < g.get("n", 0)]
+            kinds = {g.get("t") for g in rest}
+            if kinds == {"hatch"} and st.get("nest"):
+                played = False
+            else:
+                played = (q.get("title") == hold and not self.goal) or bool(kinds) and kinds <= {"craft", "use", "hatch"}
+            if not old or old["sig"] != sig or not played:
+                w["quests"][c] = {"sig": sig, "t": now}
+            elif now - old["t"] >= STALL_S:
+                left = ", ".join(f"{g.get('t')} {g.get('mat') or ''}".strip() for g in rest)
+                self._alert(w, "quest:" + c, now, f"la quête {q.get('title')} n'avance plus depuis {round((now - old['t']) / 60)} min (reste : {left}).",
+                            quest=q.get("title"), p=q.get("p"))
+        if self.goal:
+            sig, old = json.dumps([self.goal, st.get("goalRaw"), st.get("orbHP"), st.get("crafted")], sort_keys=True), w["goal"]
+            if not old or old["sig"] != sig:
+                w["goal"] = {"sig": sig, "t": now}
+            elif now - old["t"] >= STALL_S:
+                self._alert(w, "goal", now, f"la préparation de l'achat {self.goal} n'avance plus depuis 1 h (manque : {st.get('goalRaw')}).", goal=self.goal)
+
+    def _daily(self, w, total, now):
+        """Compte rendu de 20 h (onglet Messages) : chiffres du superviseur, textes de bridge/rapport_notes.json."""
+        day, lt = w["day"], time.localtime(now)
+        if day.get("t") is None and total:
+            day.update(t=now, coins=total)
+        today = time.strftime("%Y-%m-%d", lt)
+        if lt.tm_hour != 20 or w["report"] == today or not total:
+            return
+        fr = lambda n: f"{round(n):,}".replace(",", ".")
+        h = max(0.1, (now - day["t"]) / 3600)
+        load = lambda n: json.load(open(os.path.join(self.bridge, n), encoding="utf-8"))
+        try:
+            lb = load("leaderboard.json")
+        except (OSError, ValueError):
+            lb = {}
+        try:
+            notes = load("rapport_notes.json")
+        except (OSError, ValueError):
+            notes = {}
+        up = lb.get("next_above") or ["?", 0]
+        q = day["quests"]
+        lines = [f"Compte rendu du {today}",
+                 f"Argent : {fr((self.status or {}).get('coins') or 0)}", f"Gagné au total : {fr(total)} (+{fr(total - (day.get('coins') or total))} en {round(h)} h)",
+                 f"Rang : {lb.get('rank', '?')} ; devant : {up[0]}, écart {fr(lb.get('gap_next') or 0)}",
+                 f"Moyenne : {fr((total - (day.get('coins') or total)) / h)} pièces/h",
+                 f"Quêtes rendues : {len(q)} (+{fr(sum(x[1] for x in q))})" + (f", dernière {q[-1][0]}" if q else ""),
+                 "Achats : " + (", ".join(dict.fromkeys(day["buys"])) or "aucun"),
+                 "Amélioré : " + ("; ".join(notes.get("ameliore") or []) or "rien de noté"),
+                 "Bloque : " + ("; ".join(notes.get("bloque") or []) or "rien"),
+                 "Suite : " + ("; ".join(notes.get("suite") or []) or (f"achat visé {self.goal}" if self.goal else "commandes de Flint"))]
+        self.notify("\n".join(lines))
+        self.event("DAILY_REPORT", rank=lb.get("rank"), coins_all=round(total))
+        w["report"], w["day"] = today, {"quests": [], "buys": [], "coins": total, "t": now}
+
+    def goal_check(self, st, now):
+        """Achat visé (dvm_goal) : dès que DVM.buyCheck l'accepte (matières, 60 % de l'argent, réserve), dvm_buy."""
+        if not self.goal or now - self.t_goal < 60 or st.get("phase") not in ("farm", "voyage"):
+            return
+        self.t_goal = now
+        try:
+            why = self.cdp.eval(f"window.DVM.buyCheck({json.dumps(self.goal)})")
+        except Exception:
+            return
+        if why == "déjà acheté":
+            self.goal = None
+        elif why is None:
+            if self.buy(self.goal) == "ok":
+                self.goal = None
+            else:
+                self.t_goal = now + 1200
+                return
+        else:
+            return
+        self._save()
+        self.cdp.eval(f"(window.DVM.goal = {json.dumps(self.goal)}, 'ok')")
 
     # ------------------------------------------------------------ plantage de l'onglet, relance automatique
     def tab_crash(self, why, now=None):
@@ -479,8 +695,8 @@ class Supervisor:
     # ------------------------------------------------------------ routine dépenses (1 fois par heure)
     def spend_routine(self, now=None):
         """Règle d'Alix (18/12) : une fois par heure, toutes les options de dépense chiffrées (DVM.spendOptions),
-        classées (déblocages d'abord, puis gain/coût), achat des rentables (remboursement <= 6 h au gain prudent)
-        dans le budget de DVM (réserve, 30 %/achat, 30 %/h, 10 %/h charms et défi) ; matière manquante du meilleur
+        classées (déblocages d'abord, puis gain/coût), achat des rentables (remboursement < 24 h au gain prudent)
+        dans le budget de DVM (réserve 10 %, 60 %/achat, 15 %/h tirages et défi) ; matière manquante du meilleur
         achat -> fabrication commandée à DVM pour le passage suivant. Trace : bridge/DEPENSES.md, depenses_last.json."""
         now = now or time.time()
         if now - getattr(self, "t_spend", 0) < 3600:
@@ -512,9 +728,7 @@ class Supervisor:
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
                 o["décision"] = self.spend_special(o, gates, override)
                 continue
-            # Seuil de remboursement : 6 h ; 48 h pour un achat sous 5 % de l'argent (21/12, Alix : 25 M dormaient, rien
-            # ne passait les 6 h ; l'argent qui dort ne rapporte rien). Les plafonds 30 % / réserve restent ceux de DVM.
-            pb_max = 48 if (o.get("cost") or 0) <= 0.05 * float(d.get("coins") or 0) else 6
+            pb_max = PAYBACK_H          # règle d'autonomie du 22/12 : remboursé en moins de 24 h au gain prudent
             if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
                 o["décision"] = "pas rentable"
                 continue
@@ -525,19 +739,17 @@ class Supervisor:
                 o["décision"] = "bloqué : " + why[:80]
                 continue
             if miss:
-                if craft_for is None and o.get("kind") in ("tool", "bag", "gear") and all(m.get("craft") for m in miss) and not override:
-                    want = {m["k"]: int(m["n"]) - int(m["have"]) for m in miss
-                            if IDENT.match(str(m.get("k"))) and 0 < int(m["n"]) - int(m["have"]) <= 100}
-                    if want:
-                        try:
-                            self.cdp.eval(f"(window.DVM.craft = {json.dumps(want)}, window.DVM.total = false, "
-                                          f"window.DVM.craftDone = {{}}, JSON.stringify(window.DVM.plan()))")
-                            craft_for = o["id"]
-                            o["décision"] = "fabrication lancée : " + ", ".join(f"{k} {n}" for k, n in want.items())
-                            self.event("SPEND_CRAFT", id=o["id"], craft=want)
-                            continue
-                        except Exception as e:
-                            notes.append(f"fabrication ratée ({str(e)[:60]})")
+                if craft_for is None and not self.goal and o.get("kind") in ("tool", "bag", "gear") and not override:
+                    # devient l'achat visé : DVM garde, récolte et fabrique ses matières, goal_check l'achète dès que possible
+                    try:
+                        self.goal = craft_for = o["id"]
+                        self._save()
+                        self.cdp.eval(f"(window.DVM.goal = {json.dumps(self.goal)}, 'ok')")
+                        o["décision"] = "achat visé, matières en préparation : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in miss)
+                        self.event("SPEND_CRAFT", id=o["id"], craft={str(m.get("k")): m.get("n") for m in miss})
+                        continue
+                    except Exception as e:
+                        notes.append(f"préparation ratée ({str(e)[:60]})")
                 o["décision"] = "matières manquantes : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in miss)
                 continue
             if o.get("why"):
@@ -593,7 +805,7 @@ class Supervisor:
             import re as _re
             m = _re.search(r"couvaison (\d+) h", str(o.get("name")))
             hatch = int(m.group(1)) if m else 0
-        if pb is None or pb - hatch > 6:
+        if pb is None or pb - hatch > PAYBACK_H:
             return "pas rentable (espérance)"
         if override:
             return "consigne d'opérateur en cours : pas d'achat"
@@ -712,6 +924,13 @@ class Supervisor:
                 self.event("DVM_CMD", op=op, result="refusé : défi de Pip non autorisé par Alix (bridge/control/allow_challenge)")
                 return "refusé"
             return self.cdp.eval(f"(window.DVM.challenge({int(args[0])}), 'ok')")
+        if op == "dvm_goal" and len(args) == 1 and IDENT.match(args[0]):
+            self.goal = None if args[0] == "off" else args[0]
+            self.t_goal = 0
+            self._save()
+            r = self.cdp.eval(f"(window.DVM.goal = {json.dumps(self.goal)}, window.DVM._plan = null, 'ok')")
+            self.event("DVM_CMD", op=op, result=f"achat visé : {self.goal}")
+            return r
         if op == "dvm_buy" and len(args) == 1:
             return self.buy(args[0])
         if op == "dvm_scout" and len(args) == 1:
@@ -780,13 +999,14 @@ class Supervisor:
             if self.volcano_recent(st.get("field"), now):
                 self.volcano_loss({"sac": drops[-1]}, st.get("field"))
             else:
-                self.server_rejected(drops[-1], st.get("phase"))
+                self.server_rejected(drops[-1], st.get("phase"), st.get("field"))
+                return st
         tmp = os.path.join(self.bridge, "dvm.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)
         os.replace(tmp, os.path.join(self.bridge, "dvm.json"))
         if self.active:
-            key = (st.get("sold"), st.get("trips"), st.get("bag"))
+            key = (st.get("sold"), st.get("trips"), st.get("bag"), st.get("crafted"))
             if key != self.prog_key:
                 self.prog_key, self.t_progress = key, now
             elif now - self.t_progress > NO_GAIN_S:
@@ -800,6 +1020,8 @@ class Supervisor:
             self.quest_check(st)
         if self.active and self.status is st:
             self.gate_check(st, now)
+        if self.active and self.status is st:
+            self.goal_check(st, now)
         if self.active and self.status is st:
             self.mem_check(st, now)
         if self.active and self.status is st:
@@ -850,6 +1072,8 @@ class Supervisor:
             return
         cap = st.get("bagCap") or 1
         after_sale = (st.get("trips") or 0) > self.quest_wait["trips"] or (st.get("bag") or 0) < 0.15 * cap
+        if "pell" in ready and st.get("phase") in ("farm", "voyage"):
+            after_sale = True           # commandes de Flint : rendues tout de suite (il est près de l'arrivée), elles s'enchaînent
         if not (after_sale and st.get("phase") in ("farm", "voyage")) and now - self.quest_wait["t"] < 900:
             return
         self.turn_in(ready)
@@ -857,7 +1081,8 @@ class Supervisor:
     def replan(self, now):
         """Toutes les 10 min : si le champ qui fait avancer les quêtes a changé (objectif atteint), y aller.
         Pas dans les 30 min qui suivent un « dvm_set field » manuel (expérience, récolte de matériaux)."""
-        if now - self.t_replan < 600 or now < self.manual_field_until:
+        # quête en cours : 30 s (les petites commandes changent de champ en quelques minutes) ; sinon 10 min
+        if now - self.t_replan < (30 if self.money_hold else 600) or now < self.manual_field_until:
             return
         self.t_replan = now
         try:
@@ -866,7 +1091,9 @@ class Supervisor:
             self.log(f"replan : questPlan illisible ({str(e)[:80]})")
             return
         f = plan.get("field")
-        self.log(f"replan : quête {plan.get('quest')} ({f}), mode argent {self.money}")
+        if self._plan_seen != (plan.get("quest"), f):
+            self._plan_seen = (plan.get("quest"), f)
+            self.log(f"replan : quête {plan.get('quest')} ({f}), mode argent {self.money}")
         if self.bad_fields.get(f, 0) > now or f in self.banned():
             if self.money and self.money_hold:
                 # champ de la quête écarté (chemin bloqué) : le mode argent reprend en attendant
@@ -912,22 +1139,23 @@ class Supervisor:
             self.write_quest_status(plan, unreachable, better, v)
             if better and not self.money_hold:
                 self.money_hold = {"quest": plan.get("quest"), "field": f}
-                self.cdp.eval("JSON.stringify(window.DVM.money(false))")
-                self.cdp.eval(build("dvm_set", ["field"] + f.split()))
+                self.cdp.eval(f"JSON.stringify(window.DVM.money(true, {json.dumps(f)}))")    # équipement et potions POUR ce champ
                 self.field = f
                 self._save()
                 self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
                            why=v.get("why") or "quête > mode argent",
                            quest_h=None if quest_h == float("inf") else quest_h, money_h=v.get("money"))
-            elif better and self.money_hold and f != self.field:
+            elif better and f != self.money_hold.get("field"):
                 # même quête (ou la suivante), objectif suivant dans un autre champ : y aller
                 self.money_hold = {"quest": plan.get("quest"), "field": f}
-                self.cdp.eval(build("dvm_set", ["field"] + f.split()))
+                self.cdp.eval(f"JSON.stringify(window.DVM.money(true, {json.dumps(f)}))")
                 self.field = f
                 self._save()
                 self.event("QUEST_FIELD", field=f, quest=plan.get("quest"), goal=goal, p=plan.get("p"),
                            why="objectif suivant de la quête")
-            elif not better and self.money_hold:
+            elif better:
+                self.money_hold["quest"] = plan.get("quest")
+            elif self.money_hold:
                 self.money_hold = None
                 self.cdp.eval("JSON.stringify(window.DVM.money(true))")
                 self.event("DVM_MONEY", on=True, why="mode argent > quête", quest_h=quest_h, money_h=v.get("money"))
@@ -955,17 +1183,18 @@ class Supervisor:
                 continue
             try:
                 if r.get("t") == "craft" and left <= 100:
-                    self.cdp.eval(build("dvm_craft", [mat, str(left)]))
+                    self.cdp.eval(f"window.DVM.addCraft({json.dumps(mat)}, {left})")      # s'ajoute (dvm_craft remplaçait la commande)
                 elif r.get("t") == "use":
                     self.cdp.eval(f"(window.DVM.boosts = [...new Set([...(window.DVM.boosts || []), {json.dumps(mat)}])]"
-                                  f".filter(k => window.__mine.CONSUMABLES[k]), 'ok')")
+                                  f".filter(k => window.__mine.CONSUMABLES[k]), window.DVM.must = {{...(window.DVM.must || {{}}), "
+                                  f"[{json.dumps(mat)}]: {left}}}, 'ok')")
                     # à boire mais pas en stock : le fabriquer d'abord (21/12 : tonicKeen et fertilizer à 0, quêtes figées)
                     try:
                         have = int(self.cdp.eval(f"window.__mine.state.mats[{json.dumps(mat)}] | 0") or 0)
                     except (TypeError, ValueError):
                         have = 0
                     if have < left <= 100:
-                        self.cdp.eval(build("dvm_craft", [mat, str(left - have)]))
+                        self.cdp.eval(f"window.DVM.addCraft({json.dumps(mat)}, {left - have})")
                 else:
                     continue
             except Exception:
@@ -1032,6 +1261,8 @@ class Supervisor:
             field = plan.get("field") if self.field_ok(plan.get("field")) else field0
             if plan.get("field"):
                 self.event("QUEST_FIELD", field=field, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"))
+            if self.money and plan.get("unlocks") and self.field_ok(plan.get("field")):
+                self.money_hold = {"quest": plan.get("quest"), "field": plan["field"]}    # repartir droit vers ce champ
         except Exception as e:
             self.log(f"remise de quête : {e}")
             field = field0
