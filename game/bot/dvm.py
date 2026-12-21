@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-44"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-45"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -53,6 +53,7 @@ STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1
 # EXCEPTION VOLCAN (Alix, 18/12, accord du dev) : les retraits de l'anti-triche au volcan sont un bug connu, accepté ;
 # ils sont comptés (VOLCANO_LOSS, bridge/volcano_losses.jsonl), pas bloquants. Ailleurs : arrêt immédiat.
 VOLCANO_FIELDS = ("Obsidian Shelf", "Charred Grove", "Pyrite Steps")
+VOLCANO_COLORS = {"Obsidian Shelf": {"purple", "green"}, "Charred Grove": {"purple", "green"}, "Pyrite Steps": {"white", "purple", "green"}}
 VOLCANO_GRACE_S = 900        # un retrait arrive à la sauvegarde : volcan s'il a été farmé dans les 15 dernières minutes
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
@@ -215,6 +216,7 @@ class Supervisor:
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
         self.last_volcano_t = 0.0
+        self.last_volcano_field = None
         self.goal = None                # achat visé (dvm_goal <id>) : matières gardées et préparées, achat automatique
         self.t_goal, self.t_watch, self._plan_seen = 0.0, 0.0, None
         self.watch = self._load_watch()
@@ -383,8 +385,15 @@ class Supervisor:
                 self.start(field or FALLBACK_FIELD)
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
 
-    def volcano_recent(self, field, now=None):
-        return field in VOLCANO_FIELDS or (now or time.time()) - self.last_volcano_t < VOLCANO_GRACE_S
+    def volcano_recent(self, field, now=None, adj=None):
+        """Retrait imputable au volcan : champ du volcan, ou volcan quitté depuis moins de 15 min ET couleurs retirées qui
+        existent dans le champ quitté (22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf, sans blanc)."""
+        if field in VOLCANO_FIELDS:
+            return True
+        if (now or time.time()) - self.last_volcano_t >= VOLCANO_GRACE_S:
+            return False
+        got = {c for k in ("rec", "bag") for c, n in ((adj or {}).get(k) or {}).items() if isinstance(n, (int, float)) and n > 0}
+        return got <= VOLCANO_COLORS.get(self.last_volcano_field, {"white", "purple", "green"})
 
     def volcano_loss(self, adj, field):
         """Retrait au volcan (bug connu de l'anti-triche, autorisé) : compté et journalisé, DVM continue."""
@@ -1001,7 +1010,7 @@ class Supervisor:
         if len(drops) < self.drops_seen:          # page réinjectée : D.drops repart de zéro
             self.drops_seen = 0
         if st.get("field") in VOLCANO_FIELDS:
-            self.last_volcano_t = now
+            self.last_volcano_t, self.last_volcano_field = now, st.get("field")
         if len(drops) > self.drops_seen:
             self.drops_seen = len(drops)
             if self.volcano_recent(st.get("field"), now):

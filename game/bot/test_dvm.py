@@ -611,3 +611,13 @@ def test_stalled_achat_en_attente_des_quetes_n_alerte_pas():
             sup.cdp.replies = [1_000_000 + i * 12000]
             sup.watchdog(False, t0 + 60 * i)
         assert len([1 for k, kw in evs if k == "STALLED" and kw["what"] == "goal"]) == n
+
+
+def test_retrait_apres_volcan_impute_selon_la_couleur():
+    # 22/12 : 250 cristaux blancs retirés au Quartz Cavern, comptés à tort pour l'Obsidian Shelf (violet et vert)
+    sup, _, _ = make([])
+    sup.last_volcano_t, sup.last_volcano_field = time.time() - 60, "Obsidian Shelf"
+    assert not sup.volcano_recent("Quartz Cavern", adj={"rec": {"white": 250}, "bag": {}})
+    assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"purple": 30}, "bag": {"purple": 29}})
+    sup.last_volcano_field = "Pyrite Steps"
+    assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"white": 5}})

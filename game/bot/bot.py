@@ -321,7 +321,7 @@ class Bot:
                 # (volcan : exception autorisée par le dev, comptée) -> arrêt immédiat, dvm_blocked, Alix prévenue (DVM_FAIL réveille le brain).
                 if any(isinstance(v, dict) and any((n or 0) > 0 for n in v.values() if isinstance(n, (int, float)))
                        or (k in ("coins", "coinsAll") and isinstance(v, (int, float)) and v > 0) for k, v in a.items()):
-                    if self.dvm.volcano_recent(field):
+                    if self.dvm.volcano_recent(field, adj=a):
                         self.dvm.volcano_loss(a, field)          # exception volcan : compté, pas bloquant
                     else:
                         self.dvm.server_rejected({"adj": a, "field": field}, (self.dvm.status or {}).get("phase"), field)
