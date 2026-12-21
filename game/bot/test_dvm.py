@@ -579,3 +579,12 @@ def test_compte_rendu_a_20h_une_fois():
     assert [k for k, _ in evs].count("DAILY_REPORT") == 1
     txt = json.load(open(os.path.join(d, "outbox", os.listdir(os.path.join(d, "outbox"))[0])))["text"]
     assert len(txt.split("\n")) == 10
+
+
+def test_nouvelle_macro_reinjectee_apres_reload(monkeypatch):
+    sup, evs, _ = make([status(version="ac-1")])
+    n = []
+    monkeypatch.setattr(sup, "start", n.append)
+    sup.active, sup.field = True, "Quartz Ring"
+    sup.poll()
+    assert n == ["Quartz Ring"]

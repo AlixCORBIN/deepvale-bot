@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-36"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-37"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -989,6 +989,13 @@ class Supervisor:
         except (TypeError, ValueError):
             return None
         self.status = st
+        if self.active and st.get("version") not in (None, JS_VERSION):      # bot rechargé avec une nouvelle macro
+            self.log(f"DVM {st.get('version')} -> {JS_VERSION} : réinjection")
+            try:
+                self.start(self.field or FALLBACK_FIELD)
+            except Exception as e:
+                self.fail(f"réinjection : {e}")
+            return st
         drops = st.get("drops") or []
         if len(drops) < self.drops_seen:          # page réinjectée : D.drops repart de zéro
             self.drops_seen = 0
@@ -1294,6 +1301,8 @@ class Supervisor:
         except (OSError, ValueError):
             data = {}
         data.setdefault("cds", {}).update({k: v for k, v in (cur.get("cds") or {}).items() if isinstance(v, (int, float))})
+        if isinstance(cur.get("fm"), dict):
+            data.setdefault("fm", {}).update({k: v for k, v in cur["fm"].items() if k in FIELDS and isinstance(v, dict)})
         key = f"{cur['field']}|tool{cur.get('tool')}|bag{cur.get('bagCap')}"
         m = cur.get("m") or {}
         rate = (m.get("mineN") or 0) / max(1.0, m.get("mineT") or 0)
@@ -1323,7 +1332,7 @@ class Supervisor:
         f = (data.get("fields") or {}).get(f"{field}|tool{tool}|bag{cap}") or {}
         mm = {k: float(v) for k, v in (f.get("m") or {}).items()
               if k in ("mineT", "mineN", "over", "overN", "perC") and isinstance(v, (int, float))}
-        payload = {"cds": cds, "field": field, "tool": tool, "bagCap": cap, "m": mm}
+        payload = {"cds": cds, "fm": data.get("fm") or {}, "field": field, "tool": tool, "bagCap": cap, "m": mm}
         try:
             r = self.cdp.eval(f"window.DVM.learnedImport({json.dumps(payload)})")
             self.log(f"dvm_learned réinjecté : {str(r)[:160]}")
