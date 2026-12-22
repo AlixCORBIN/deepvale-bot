@@ -210,8 +210,8 @@ services:
         max-file: "2"
 
   # Superviseur IA (brain/) : watcher.py réveille `claude -p` dans des quotas. Réseau interne seulement (sortie par
-  # deepvale-egress). Voit le dépôt en lecture seule, avec en écriture : game/bot/, la mémoire (CLAUDE.md,
-  # DECOUVERTES.md, EXPLORATION.md), .git (sauf hooks et config) et bridge/. Jamais /opchat, jamais les secrets du jeu.
+  # deepvale-egress). Voit le dépôt en lecture seule, avec en écriture : game/bot/, chantier/, la mémoire (CLAUDE.md,
+  # DECOUVERTES.md, EXPLORATION.md, SUIVI.md, GOULOT.md), .git (sauf hooks et config) et bridge/. Jamais /opchat, jamais les secrets du jeu.
   brain:
     build:
       context: ./brain
@@ -234,6 +234,7 @@ services:
       BRAIN_WAKE_PER_HOUR: ${BRAIN_WAKE_PER_HOUR:-3}
       BRAIN_WAKE_PER_DAY: ${BRAIN_WAKE_PER_DAY:-30}
       BRAIN_MODEL: ${BRAIN_MODEL:-}
+      BRAIN_RELAY_MODEL: ${BRAIN_RELAY_MODEL:-opus}   # réveils longs quand la session interactive est muette
       TZ: ${TZ:-Europe/Paris}
     volumes:
       - ./:/workspace:ro
@@ -244,6 +245,9 @@ services:
       - ./CLAUDE.md:/workspace/CLAUDE.md:rw
       - ./DECOUVERTES.md:/workspace/DECOUVERTES.md:rw
       - ./EXPLORATION.md:/workspace/EXPLORATION.md:rw
+      - ./SUIVI.md:/workspace/SUIVI.md:rw
+      - ./GOULOT.md:/workspace/GOULOT.md:rw
+      - ./chantier:/workspace/chantier:rw          # analyses, mesures et simulateur (hors dépôt)
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/workspace/bridge:rw
       - ${DEEPVALE_RUNTIME:-./runtime}/data/screenshots:/workspace/data/screenshots:ro
       # Fichiers locaux masqués (config et infra hors dépôt public).

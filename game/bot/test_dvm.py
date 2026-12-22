@@ -592,6 +592,18 @@ def test_stalled_gain_sous_60_pour_cent_pendant_1h():
     assert evs2 == []
 
 
+def test_historique_du_gain_une_ligne_par_minute():
+    sup, _, d = make([])
+    _veille(sup, 5, 5000, 200)
+    p = os.path.join(d, "gain_hist.jsonl")
+    rows = [json.loads(x) for x in open(p, encoding="utf-8")]
+    assert [r["ca"] for r in rows] == [1_000_000 + 5000 * i for i in range(1, 6)] and rows[0]["pred"] == 720000 and rows[0]["tot"] == 0
+    open(p, "w", encoding="utf-8").write((json.dumps(rows[0]) + " " * 400 + "\n") * 12_000)      # trop gros : on garde la fin
+    _veille(sup, 0, 5000, 200, t0=1_800_001_000.0)
+    lines = open(p, encoding="utf-8").readlines()
+    assert len(lines) == 9001 and json.loads(lines[-1])["t"] == 1_800_001_000
+
+
 def test_stalled_pas_avant_1h_ni_en_pause():
     sup, evs, _ = make([])
     _veille(sup, 50, 0, 200)

@@ -659,11 +659,30 @@ class Supervisor:
             if last and total < last[1]:
                 w["samples"] = []
             w["samples"].append([round(now), total, round(pred)])
+            self._history(st, total, pred, now)
         w["samples"] = [x for x in w["samples"] if now - x[0] <= STALL_S + 300]
         self._stall_income(w, now)
         self._stall_quests(w, st, now)
         self._daily(w, total, now)
         self._save_watch()
+
+    def _history(self, st, total, pred, now):
+        """Une ligne par minute dans gain_hist.jsonl (environ 12 jours gardés) : sert aux mesures avant/après et au simulateur."""
+        try:
+            p = os.path.join(self.bridge, "gain_hist.jsonl")
+            if os.path.exists(p) and os.path.getsize(p) > 4_000_000:
+                with open(p, encoding="utf-8") as f:
+                    keep = f.readlines()[-9000:]
+                with open(p + ".tmp", "w", encoding="utf-8") as f:
+                    f.writelines(keep)
+                os.replace(p + ".tmp", p)
+            row = {"t": round(now), "ca": round(total), "pred": round(pred), "c": st.get("coins"), "f": st.get("field"), "ph": st.get("phase"),
+                   "v": st.get("version"), "mode": st.get("mode"), "bf": sorted((st.get("buffs") or {}).keys()),
+                   "tot": sum(b.get("n") or 0 for b in st.get("boost") or [] if b.get("id") == "totem" and (b.get("left") or 0) > 0)}
+            with open(p, "a", encoding="utf-8") as f:
+                f.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
+        except (OSError, ValueError, AttributeError, TypeError) as e:
+            self.log(f"historique du gain non écrit : {e}")
 
     def _save_watch(self):
         try:

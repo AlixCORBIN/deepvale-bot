@@ -38,3 +38,7 @@ DECOUVERTES.md
 # Code tiers (macro DVM) : jamais versionné
 ref/
 guard/dvm/
+
+# Analyses et simulateur (données du jeu) et skills de travail : jamais publiés
+chantier/
+.claude/

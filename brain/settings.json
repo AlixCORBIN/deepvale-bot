@@ -27,7 +27,10 @@
       "Bash(/workspace/brain/journal.sh:*)",
       "Bash(date:*)",
       "Edit(//workspace/GOULOT.md)",
-      "Edit(//workspace/SUIVI.md)"
+      "Edit(//workspace/SUIVI.md)",
+      "Edit(//workspace/chantier/**)",
+      "Bash(/workspace/brain/py.sh:*)",
+      "Skill"
     ],
     "deny": [
       "Read(//proc/**)",
