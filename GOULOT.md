@@ -5,16 +5,16 @@ quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres
 
 
 
-## Classement des gains (chantier, phase 3 terminée, 2026-12-22 20:50)
+## Classement des gains (chantier, phase 4, 2026-12-23 00:57)
 Gains simulés puis corrigés par trois critiques indépendantes, **non mesurés** sauf mention. Ils ne s'additionnent pas tous.
 | # | Levier | Gain retenu (M/h) | Coût | État |
 |---|---|---|---|---|
-| 1 | Défi de Pip refait : sac 219.850 -> 298.900 | relevé partiel : 15,3 (± 1,7) contre 13,0 à 13,7 avant | 1.000 pièces | fait à 20:21, mesure jusqu'à 20:53 |
-| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | commande `dvm_lot` prête ; 46 pyrites à récolter |
-| 3 | P1 : SPECTRAL à la place de SLASH | +2 à +3,5 | 0 | prêt (`hot`), premier à essayer |
+| 1 | Défi de Pip refait : sac 219.850 -> 298.900 | **mesuré : 15,3 (± 1,3) contre 13,0 à 13,7 avant** | 1.000 pièces | fait, gardé |
+| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | 5.000 en cours ; table 5 prête à 12:47, puis 25.000 |
+| 3 | P1 : SPECTRAL à la place de SLASH | **mesuré : +2,6 (15,3 -> 17,9)** | 0 | fait, gardé |
 | 4 | P5 : convoyeurs et compagnons | 42 : +0,35 à +0,7 ; 43 à 45 après les charms : +2 à +4 | 10,5 à 67 M | 44 et 45 dépassent 72 h avant les charms |
 | 5 | P3 : temps morts (vraie recharge, sac plein, FLAME à la vente) | +0,4 à +1,4 ensemble | 0 | prêt, un interrupteur chacun |
-| 6 | P2 : cadence réelle et bonus par source dans le choix des charms | +0,1 à +0,5 (Charred), +0,8 à +1,2 (Obsidian) | 0 | prêt (`optCad`) |
+| 6 | P2 : cadence réelle et bonus par source dans le choix des charms | +3 à +4 simulés avec les totems du plan dans le calcul | 0 | allumé à 00:49, à mesurer |
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
