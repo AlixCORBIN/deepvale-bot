@@ -853,3 +853,17 @@ def test_les_tests_ne_coupent_jamais_le_vrai_navigateur(monkeypatch):
     monkeypatch.setattr(dvm.os, "listdir", lambda p: ["4242"])
     assert dvm.kill_browser() == 0 and not tues
     assert not os.path.exists(os.path.join(dvm.CGROUP, "memory.current"))
+
+
+def test_remise_puis_quete_dans_un_champ_pauvre_pas_de_detour(monkeypatch):
+    for slow, champ in ((True, "Obsidian Shelf"), (False, "Hot Spring Rocks")):
+        sup, _, _ = make([])
+        sup.money, sup.field = True, "Obsidian Shelf"
+        plan = {"field": "Hot Spring Rocks", "quest": "THE GRAND WORKSHOP", "slow": slow, "unlocks": {"skill": "vow"}}
+        sup.cdp.eval = lambda js, **k: (json.dumps(plan) if "questPlan" in js else True if "idle" in js else
+                                        json.dumps({"ok": True, "reward": 1}) if "questTurnIn" in js else "ok")
+        parti = []
+        monkeypatch.setattr(sup, "go_home", lambda: None)
+        monkeypatch.setattr(sup, "start", parti.append)
+        sup.turn_in(["bram"])
+        assert parti == [champ] and bool(sup.money_hold) is (not slow)

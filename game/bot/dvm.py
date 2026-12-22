@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-59"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-60"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1457,7 +1457,9 @@ class Supervisor:
             field = plan.get("field") if self.field_ok(plan.get("field")) else field0
             if plan.get("field"):
                 self.event("QUEST_FIELD", field=field, quest=plan.get("quest"), goal=plan.get("goal"), p=plan.get("p"))
-            if self.money and plan.get("unlocks") and self.field_ok(plan.get("field")):
+            if self.money and plan.get("slow"):
+                field = field0          # champ pauvre : le mode argent décide, pas de détour (22/12 : Hot Spring Rocks après BLACK GLASS)
+            elif self.money and plan.get("unlocks") and self.field_ok(plan.get("field")):
                 self.money_hold = {"quest": plan.get("quest"), "field": plan["field"]}    # repartir droit vers ce champ
         except Exception as e:
             self.log(f"remise de quête : {e}")
