@@ -832,3 +832,15 @@ def test_baisse_du_sac_vue_par_la_page_ignoree_si_le_reseau_est_lu(monkeypatch):
         sup.net_live, sup.active, sup.t_replan = (lambda v=live: v), True, time.time()
         sup.poll()
         assert len(got) == n
+
+
+def test_quete_dans_un_champ_trop_pauvre_laisse_le_mode_argent():
+    # 22/12 08:49 : 300 bois à l'Emerald Terrace, 3 fois moins de pièces/h que le meilleur champ
+    for slow, held in ((True, False), (False, True)):
+        sup, _, _ = make([])
+        sup.money = True
+        plan = {"field": "Emerald Terrace", "quest": "THE GRAND WORKSHOP", "reward": 550000, "unlocks": {"skill": "vow"}, "slow": slow,
+                "rest": [{"t": "mat", "field": None, "mat": "wood", "left": 283}, {"t": "mine", "field": "Emerald Terrace", "left": 10}]}
+        sup.cdp.eval = lambda js, **k: json.dumps(plan) if "questPlan" in js else "[]"
+        sup.replan(time.time() + 10_000)
+        assert bool(sup.money_hold) is held

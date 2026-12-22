@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-53"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-54"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -712,7 +712,7 @@ class Supervisor:
                             quest=q.get("title"), p=q.get("p"))
         if self.goal:
             sig, old = json.dumps([self.goal, st.get("goalRaw"), st.get("orbHP"), st.get("crafted")], sort_keys=True), w["goal"]
-            if not old or old["sig"] != sig or st.get("goalWait"):      # quêtes courtes d'abord : l'achat attend son tour
+            if not old or old["sig"] != sig or st.get("goalWait") or "The Sacred Circle" in self.banned():      # orbe hors d'atteinte ; quêtes courtes d'abord : l'achat attend son tour
                 w["goal"] = {"sig": sig, "t": now}
             elif now - old["t"] >= STALL_S:
                 self._alert(w, "goal", now, f"la préparation de l'achat {self.goal} n'avance plus depuis 1 h (manque : {st.get('goalRaw')}).", goal=self.goal)
@@ -1301,7 +1301,11 @@ class Supervisor:
             # (sans champ imposé = objectif de couleur : DVM choisit le champ, toujours faisable)
             unreachable = [r.get("field") for r in mine if r.get("field") and not self.field_ok(r.get("field"), now)]
             unlocks = plan.get("unlocks") or {}
-            if unlocks and not unreachable:
+            if plan.get("slow") and not unreachable:
+                # champ sous la moitié du meilleur : la suite débloquée ne vaut pas le manque à gagner (22/12) ; reprise dès
+                # qu'un meilleur champ peut servir (comparé toutes les 10 min)
+                quest_h, v = 0, {"money": None}
+            elif unlocks and not unreachable:
                 # Règle d'Alix (18/12) : une quête qui débloque quelque chose (compétence, zone, recette, PNJ, bâtiment,
                 # suite de la chaîne) se fait même si sa récompense en pièces seule n'est pas rentable.
                 quest_h, v = float("inf"), {"money": None, "why": "débloque " + ", ".join(f"{k} {w}" for k, w in unlocks.items())}
