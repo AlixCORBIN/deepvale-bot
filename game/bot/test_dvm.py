@@ -678,10 +678,10 @@ def test_stalled_achat_en_attente_des_quetes_n_alerte_pas():
 def test_retrait_impute_selon_la_couleur():
     # 22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf (violet et vert), quitté 2 min plus tôt
     sup, _, _ = make([])
-    sup.last_tol = (time.time() - 60, "Obsidian Shelf")
+    sup.last_tol = (time.time() - 20, "Obsidian Shelf")
     assert sup.loss_field("Quartz Ring", {"rec": {"white": 250}, "bag": {}}) == "Quartz Ring"
     assert sup.loss_field("Quartz Ring", {"rec": {"purple": 30}, "bag": {"purple": 29}}) == "Obsidian Shelf"
-    sup.last_tol = (time.time() - 2000, "Obsidian Shelf")
+    sup.last_tol = (time.time() - 97, "Obsidian Shelf")
     assert sup.loss_field("Quartz Ring", {"rec": {"purple": 30}}) == "Quartz Ring"
 
 

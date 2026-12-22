@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-46"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-47"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -54,7 +54,7 @@ STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1
 # (bridge/losses.jsonl), pas bloquants ; plus de 5 % du gain sur 1 h : champ laissé 1 h. Autre champ : lui seul est interdit.
 TOLERATED = {"Obsidian Shelf": {"purple", "green"}, "Charred Grove": {"purple", "green"}, "Pyrite Steps": {"white", "purple", "green"},
              "Quartz Cavern": {"white"}, "Prism Plateau": {"white", "purple", "green"}}      # champ -> couleurs qu'il donne
-LOSS_GRACE_S = 900           # un retrait arrive à la sauvegarde : champ toléré s'il a été farmé dans les 15 dernières minutes
+LOSS_GRACE_S = 60            # le client sauvegarde toutes les 10 s : au-delà d'1 min, le retrait vient du champ joué
 LOSS_MAX, LOSS_WINDOW_S, LOSS_REST_S = 0.05, 3600, 3600
 # Point 4 (Alix, 22/12) : avertissement, expulsion ou message d'un admin -> minage coupé, Alix prévenue, pas de reprise seule.
 WARN_RE = re.compile(r"\b(WARN(ED|ING)?|BAN(NED)?|KICK(ED)?|CHEAT(S|ER|ING)?|TRICH\w*|MUTED?|SUSPEND(ED)?|ADMIN|MACRO|BOTS?)\b", re.I)
@@ -409,7 +409,7 @@ class Supervisor:
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
 
     def loss_field(self, field, adj=None, now=None):
-        """Champ à qui imputer un retrait : le champ joué, ou le champ toléré quitté depuis moins de 15 min si les couleurs
+        """Champ à qui imputer un retrait : le champ joué, ou le champ toléré quitté depuis moins d'1 min si les couleurs
         retirées y existent (22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf, sans blanc)."""
         t, last = self.last_tol
         if field in TOLERATED or not last or (now or time.time()) - t >= LOSS_GRACE_S:
