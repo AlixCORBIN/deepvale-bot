@@ -5,21 +5,18 @@ quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres
 
 
 
-## Classement des gains (chantier, phase 1 terminée, 2026-12-22 20:26)
-Référence : 13,0 à 13,7 M/h avant le défi. Gains du modèle, **non mesurés** sauf mention ; compter ×0,6 pour être prudent. Ils ne s'additionnent pas tous.
-| # | Levier | Gain estimé (M/h) | Coût | État |
+## Classement des gains (chantier, phase 3 terminée, 2026-12-22 20:50)
+Gains simulés puis corrigés par trois critiques indépendantes, **non mesurés** sauf mention. Ils ne s'additionnent pas tous.
+| # | Levier | Gain retenu (M/h) | Coût | État |
 |---|---|---|---|---|
-| 1 | Défi de Pip refait (record 4.724 -> 68.621) : sac 219.850 -> 298.900, cristaux +86 % sur le charm | +2,6 à +3,5 | 1.000 pièces | **fait à 20:21, mesure en cours** |
-| 2 | SPECTRAL à la place de SLASH (SLASH fait perdre 1.000 à 1.850 cristaux par lancer, mesuré) | +1,3 à +3,2 (deux agents) | 0 | à critiquer puis tester |
-| 3 | Charms par milliers, 2 par tirage, avec fusions | +2,5 pour 3.000 ; +7,7 pour 10.000 (QUICKSILVER compté à tort) | 3 à 10 M et 1 à 3,5 h de table | à recalculer puis critiquer |
-| 4 | Charms possédés mieux choisis : la cadence bute à 0,36 s par geste (vérifié en jeu), QUICKSILVER ne sert à rien | +0,6 à +1,2 | 0 | correction du modèle à faire |
-| 5 | Temps morts : vraie recharge des compétences, départ dès le sac plein, attentes de téléportation, établi groupé, FLAME pendant la vente | +1,3 à +2,2 ensemble | 0 | à critiquer puis tester un par un |
-| 6 | 2e compagnon après l'éclosion de 23:39 | +0,4 à +0,75 | 0 | attend l'éclosion |
-| 7 | EMERALD EXTRACT en plus de SURGE | +0,45 à +0,8 | feuilles | stock de feuilles à vérifier |
-| 8 | Table d'enchantement 5 (3 charms par seconde) | divise le temps de tirage par 2,5 | 46 pyrites, 12 h | utile seulement avec le n° 3 |
-| 9 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent de 41 à 60 (14 à 25 M/h) ; +48 M nets en 11,4 h | — | bloqué par l'Amethyst Isle |
-| 10 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
-| — | Convoyeur 42 et suivants | +0,13 (prudent) | 10,5 M, 80 h | non, sauf si le débit augmente |
+| 1 | Défi de Pip refait : sac 219.850 -> 298.900 | relevé partiel : 15,3 (± 1,7) contre 13,0 à 13,7 avant | 1.000 pièces | fait à 20:21, mesure jusqu'à 20:53 |
+| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | commande `dvm_lot` prête ; 46 pyrites à récolter |
+| 3 | P1 : SPECTRAL à la place de SLASH | +2 à +3,5 | 0 | prêt (`hot`), premier à essayer |
+| 4 | P5 : convoyeurs et compagnons | 42 : +0,35 à +0,7 ; 43 à 45 après les charms : +2 à +4 | 10,5 à 67 M | 44 et 45 dépassent 72 h avant les charms |
+| 5 | P3 : temps morts (vraie recharge, sac plein, FLAME à la vente) | +0,4 à +1,4 ensemble | 0 | prêt, un interrupteur chacun |
+| 6 | P2 : cadence réelle et bonus par source dans le choix des charms | +0,1 à +0,5 (Charred), +0,8 à +1,2 (Obsidian) | 0 | prêt (`optCad`) |
+| 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
+| 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
 Ce qui ne sert à rien : bonus de cadence, changer de place dans le champ, sac ou case d'outil en plus (faible), GRAND WORKSHOP (−2,4 à −5,4 M nets).
 
