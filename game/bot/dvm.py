@@ -50,11 +50,16 @@ PAYBACK_H = 24
 SELL_LV_MAX = 60          # garde-fou de saisie ; le budget (DVM.canSpend) et le remboursement décident
 PAYBACK_RAW_S = int(PAYBACK_H * 3600 * 0.6)
 STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1 h, 60 % de la prévision
-# EXCEPTION VOLCAN (Alix, 18/12, accord du dev) : les retraits de l'anti-triche au volcan sont un bug connu, accepté ;
-# ils sont comptés (VOLCANO_LOSS, bridge/volcano_losses.jsonl), pas bloquants. Ailleurs : arrêt immédiat.
-VOLCANO_FIELDS = ("Obsidian Shelf", "Charred Grove", "Pyrite Steps")
-VOLCANO_COLORS = {"Obsidian Shelf": {"purple", "green"}, "Charred Grove": {"purple", "green"}, "Pyrite Steps": {"white", "purple", "green"}}
-VOLCANO_GRACE_S = 900        # un retrait arrive à la sauvegarde : volcan s'il a été farmé dans les 15 dernières minutes
+# RETRAITS DU SERVEUR (Alix, 22/12, accord du dev) : bug connu au volcan, au Quartz Cavern et au Prism Plateau. Journalisés
+# (bridge/losses.jsonl), pas bloquants ; plus de 5 % du gain sur 1 h : champ laissé 1 h. Autre champ : lui seul est interdit.
+TOLERATED = {"Obsidian Shelf": {"purple", "green"}, "Charred Grove": {"purple", "green"}, "Pyrite Steps": {"white", "purple", "green"},
+             "Quartz Cavern": {"white"}, "Prism Plateau": {"white", "purple", "green"}}      # champ -> couleurs qu'il donne
+LOSS_GRACE_S = 900           # un retrait arrive à la sauvegarde : champ toléré s'il a été farmé dans les 15 dernières minutes
+LOSS_MAX, LOSS_WINDOW_S, LOSS_REST_S = 0.05, 3600, 3600
+# Point 4 (Alix, 22/12) : avertissement, expulsion ou message d'un admin -> minage coupé, Alix prévenue, pas de reprise seule.
+WARN_RE = re.compile(r"\b(WARN(ED|ING)?|BAN(NED)?|KICK(ED)?|CHEAT(S|ER|ING)?|TRICH\w*|MUTED?|SUSPEND(ED)?|ADMIN|MACRO|BOTS?)\b", re.I)
+GONE_RE = re.compile(r"BANNED|KICKED", re.I)
+IDLE_S = 600                 # point 5 : rien miné, vendu ou fabriqué par DVM depuis 10 min -> relance
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
 
@@ -207,16 +212,17 @@ class Supervisor:
         self.bad_fields = {}            # champ -> fin de mise à l'écart (trajet bloqué), gardé dans dvm_active.json
         self.money = False              # mode argent voulu (dvm_money on), gardé dans dvm_active.json
         self.money_hold = None          # quête qui suspend le mode argent (rapporte plus) : {"quest", "field"}
-        self.drops_seen = 0
+        self.drops_seen, self.t_reject = 0, 0.0
         self.t_gate = time.time()          # dernier essai d'ouverture d'une porte payante (objectif ROOT GATE)
-        self.blocked = None             # raison du blocage (cristaux retirés par le serveur) : le bot se met en pause
         self.boot_t = time.time()                 # au démarrage, la page peut mettre minutes à se connecter
         self.resume = None              # onglet planté ou navigateur relancé : {"field", "since", "why"}, relance auto
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
-        self.last_volcano_t = 0.0
-        self.last_volcano_field = None
+        self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
+        self.bag_seen, self.ban_sent = None, None
+        self.act_key, self.t_act, self.t_idle, self.idle_n = None, time.time(), 0.0, 0
+        self.net_err, self.t_err = "", 0.0
         self.goal = None                # achat visé (dvm_goal <id>) : matières gardées et préparées, achat automatique
         self.t_goal, self.t_watch, self._plan_seen = 0.0, 0.0, None
         self.watch = self._load_watch()
@@ -268,29 +274,42 @@ class Supervisor:
             time.sleep(2)
             self.inject()
 
-    def block_path(self):
-        return os.path.join(self.bridge, "control", "dvm_blocked")
-
     def banned(self):
-        """Noms des champs de la liste noire (dvm_set banFields)."""
-        return {FIELD_IDS[i] for i in self.settings.get("banFields", []) if i in FIELD_IDS}
+        """Champs interdits : dvm_set banFields, et champs touchés par un retrait non toléré (seule Alix les retire de
+        rejected_fields.json)."""
+        return {FIELD_IDS[i] for i in self.settings.get("banFields", []) if i in FIELD_IDS} | set(self.rejected())
+
+    def rejected(self):
+        """Champs normaux touchés par un retrait du serveur : {nom: heure du dernier}."""
+        try:
+            d = json.load(open(os.path.join(self.bridge, "rejected_fields.json"), encoding="utf-8"))
+            return {k: float(v) for k, v in d.items() if k in FIELDS and k not in TOLERATED}
+        except (OSError, ValueError, AttributeError, TypeError):
+            return {}
+
+    def safe_field(self, avoid=None):
+        """Champ de repli autorisé ; en dernier recours un champ toléré."""
+        for f in (FALLBACK_FIELD, "Amethyst Isle", "Emerald Terrace", "Hot Spring Rocks", "Bamboo Grove") + tuple(TOLERATED):
+            if f != avoid and self.field_ok(f):
+                return f
+        return FALLBACK_FIELD
 
     def field_ok(self, f, now=None):
         return f in FIELDS and f not in self.banned() and self.bad_fields.get(f, 0) <= (now or time.time())
 
     def start(self, field):
-        if os.path.exists(self.block_path()):
-            raise RuntimeError("DVM bloqué : cristaux retirés par le serveur ; accord d'Alix requis (bridge/control/dvm_blocked)")
-        if field in self.banned():
-            field = FALLBACK_FIELD
-        try:
-            # retraits déjà dans la page (ancienne injection) : déjà signalés, levés par Alix ; seuls les nouveaux comptent
-            self.drops_seen = int(self.cdp.eval("window.DVM && window.DVM.drops ? window.DVM.drops.length : 0") or 0)
-        except (TypeError, ValueError):
-            self.drops_seen = 0
+        if self.admin_stopped():
+            raise RuntimeError("minage coupé : avertissement, expulsion ou message d'un admin (bridge/control/admin_stop) ; seule Alix le lève")
+        if field not in FIELDS or field in self.banned():
+            field = self.safe_field()
         if self.cdp.eval("typeof window.__mine") != "object":
             raise RuntimeError("window.__mine absent")
         self.ensure()
+        try:
+            # retraits déjà dans la page : déjà signalés ; seuls les nouveaux comptent
+            self.drops_seen = int(self.cdp.eval("window.DVM && window.DVM.drops ? window.DVM.drops.length : 0") or 0)
+        except (TypeError, ValueError):
+            self.drops_seen = 0
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
                       f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.payback = {PAYBACK_RAW_S}, "
@@ -301,21 +320,25 @@ class Supervisor:
             except ValueError:
                 self.settings.pop(k, None)
         self.load_learned(field)
-        tmp_ban = [i for i, n in FIELD_IDS.items() if self.bad_fields.get(n, 0) > time.time()]
-        if tmp_ban:
-            # champs écartés 2 h (blocage) : le mode argent ne doit pas les choisir non plus
-            self.cdp.eval(f"({json.dumps(tmp_ban)}.forEach(i => window.DVM.banned.add(i)), 'ok')")
+        self.sync_banned(force=True)
         if self.money:
             only = self.money_hold["field"] if self.money_hold and self.field_ok(self.money_hold.get("field")) else None
             # le mode argent choisit champ et équipement AVANT le départ (sinon le champ change en plein trajet)
             self.cdp.eval(f"(window.DVM.money(true, {J(only)}), window.DVM.on || window.DVM.start(), 'ok')")
         else:
             self.cdp.eval("(window.DVM.start(), 'ok')")
-        self.drops_seen = 0
         self.active, self.field = True, field
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
         self.event("DVM_START", field=field)
+
+    def sync_banned(self, force=False, now=None):
+        """Liste noire de la page = champs interdits + champs mis à l'écart (la fin d'une mise à l'écart y rend le champ)."""
+        now, no = now or time.time(), self.banned()
+        ids = sorted(i for i, n in FIELD_IDS.items() if n in no or self.bad_fields.get(n, 0) > now)
+        if force or ids != self.ban_sent:
+            self.cdp.eval(f"(window.DVM.banned = new Set({json.dumps(ids)}), 'ok')")
+            self.ban_sent = ids
 
     def board(self, grab, save_path):
         """Panneau TOP MINERS : DVM marche jusqu'au panneau et l'ouvre (E), capture, fermeture, reprise de DVM."""
@@ -353,7 +376,7 @@ class Supervisor:
             self.event("BUY_FAIL", id=item, why=str(why)[:160])
             if was and self.cdp.eval("!!(window.DVM && window.DVM.on)") is not True:
                 self.active = False
-                self.start(field or FALLBACK_FIELD)
+                self.start(field or self.safe_field())
             return f"refusé : {why}"
         if was:
             self.cdp.eval("(window.DVM.stop(), 'ok')")
@@ -382,82 +405,183 @@ class Supervisor:
             self.go_home()
             if was:
                 self.active = False
-                self.start(field or FALLBACK_FIELD)
+                self.start(field or self.safe_field())
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
 
-    def is_blocked(self):
-        """Le fichier fait foi : il survit aux redémarrages, et seule Alix le retire."""
-        return os.path.exists(self.block_path())
-
-    def volcano_recent(self, field, now=None, adj=None):
-        """Retrait imputable au volcan : champ du volcan, ou volcan quitté depuis moins de 15 min ET couleurs retirées qui
-        existent dans le champ quitté (22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf, sans blanc)."""
-        if field in VOLCANO_FIELDS:
-            return True
-        if (now or time.time()) - self.last_volcano_t >= VOLCANO_GRACE_S:
-            return False
+    def loss_field(self, field, adj=None, now=None):
+        """Champ à qui imputer un retrait : le champ joué, ou le champ toléré quitté depuis moins de 15 min si les couleurs
+        retirées y existent (22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf, sans blanc)."""
+        t, last = self.last_tol
+        if field in TOLERATED or not last or (now or time.time()) - t >= LOSS_GRACE_S:
+            return field
         got = {c for k in ("rec", "bag") for c, n in ((adj or {}).get(k) or {}).items() if isinstance(n, (int, float)) and n > 0}
-        return got <= VOLCANO_COLORS.get(self.last_volcano_field, {"white", "purple", "green"})
+        return last if got <= TOLERATED[last] else field
 
-    def volcano_loss(self, adj, field):
-        """Retrait au volcan (bug connu de l'anti-triche, autorisé) : compté et journalisé, DVM continue."""
-        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "field": field, **{k: v for k, v in adj.items() if k != "t"}}
+    @staticmethod
+    def loss_size(adj):
+        """Cristaux perdus : le record et le sac racontent le même retrait (le plus grand des deux), les pièces s'il
+        est déjà vendu, ou la perte vue par la page."""
+        tot = lambda k: sum(n for n in ((adj or {}).get(k) or {}).values() if isinstance(n, (int, float)) and n > 0)
+        return round(max(tot("rec"), tot("bag"), (adj or {}).get("coins") or 0, (adj or {}).get("perdu") or 0))
+
+    def server_loss(self, adj, phase=None, field=None, now=None):
+        """Retrait du serveur (règle du 22/12) : journalisé, jamais d'arrêt. Champ toléré : on continue, sauf si les pertes
+        dépassent 5 % du gain sur 1 h (champ laissé 1 h). Autre champ : interdit, lui seul, et on continue ailleurs."""
+        now, st = now or time.time(), self.status or {}
+        field, n = self.loss_field(field or st.get("field") or self.field, adj, now), self.loss_size(adj)
+        self.t_reject = now
+        w = self.watch
+        w["losses"] = [x for x in w["losses"] if now - x[0] < LOSS_WINDOW_S] + [[round(now), field, n]]
+        lost, mined = sum(x[2] for x in w["losses"]), sum(x[1] for x in w["mined"] if now - x[0] < LOSS_WINDOW_S)
+        rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(now)), "field": field, "n": n, "phase": phase, "lost_1h": lost, "mined_1h": mined,
+               "boosts": {"field": [b for b in st.get("boost") or [] if b.get("left")], "buffs": st.get("buffs") or {}},
+               "adj": {k: v for k, v in adj.items() if k != "t"}}
         try:
-            with open(os.path.join(self.bridge, "volcano_losses.jsonl"), "a", encoding="utf-8") as f:
+            with open(os.path.join(self.bridge, "losses.jsonl"), "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        except OSError:
-            pass
-        self.event("VOLCANO_LOSS", **rec)
-
-    def server_rejected(self, drop, phase, field=None):
-        """Cristaux retirés par le serveur hors volcan (règle du 22/12) : ce champ est interdit (banFields, durable), DVM
-        continue ailleurs, Alix est prévenue. Deuxième champ touché en 24 h : arrêt, DVM_FAIL reason=server_rejected,
-        pause, aucune relance tant que bridge/control/dvm_blocked existe."""
-        field = field or (self.status or {}).get("field") or self.field
-        path, now = os.path.join(self.bridge, "rejected_fields.json"), time.time()
-        try:
-            seen = {k: float(v) for k, v in json.load(open(path, encoding="utf-8")).items() if k in FIELDS}
-        except (OSError, ValueError, AttributeError):
-            seen = {}
-        others = [f for f, t in seen.items() if f != field and now - t < 86400]
-        known = now - seen.get(field, 0) < 86400
-        if field in FIELDS:
-            seen[field] = now
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(seen, f, ensure_ascii=False)
-            fid = next(i for i, n in FIELD_IDS.items() if n == field)
-            self.settings["banFields"] = sorted(set(self.settings.get("banFields", [])) | {fid})
+        except OSError as e:
+            self.log(f"retrait non journalisé : {e}")
+        self.event("SERVER_LOSS", **{k: v for k, v in rec.items() if k not in ("ts", "adj")})
+        if field in TOLERATED:
+            if lost <= LOSS_MAX * mined or self.bad_fields.get(field, 0) > now:
+                self._save_watch()
+                return
+            self.bad_fields[field] = now + LOSS_REST_S
+            w["losses"] = []                 # mesure neuve pour la suite : ces pertes ont déjà eu leur effet
+            pct = f"{100 * lost / mined:.1f} % du gain" if mined else "aucun gain mesuré en face"
+            self.notify(f"Pertes sur 1 h : {lost} cristaux ({pct}, limite 5 %), dernière à {field}. Je mine ailleurs pendant 1 h.")
+        elif field in FIELDS:
+            seen, path = self.rejected(), os.path.join(self.bridge, "rejected_fields.json")
+            with open(path + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({**seen, field: now}, f, ensure_ascii=False)
+            os.replace(path + ".tmp", path)
+            if field not in seen:
+                self.notify(f"Retrait de {n} cristaux par le serveur à {field}, un champ hors de la liste du dev : ce champ est interdit, "
+                            "je continue ailleurs.")
+        self.event("FIELD_REJECTED", field=field, n=n, until_h=1 if field in TOLERATED else None)
+        self._save_watch()
+        if self.money_hold and not self.field_ok(self.money_hold.get("field"), now):
+            self.money_hold = None
+        if not self.active:
             self._save()
-        if field in FIELDS and not others:
-            self.event("FIELD_REJECTED", field=field, phase=phase, drop=drop)
-            if not known:
-                self.notify(f"Retrait de cristaux par le serveur à {field} (hors volcan) : champ interdit, je continue "
-                            f"ailleurs. Un deuxième champ touché en 24 h arrêterait DVM.")
-            if (self.money_hold or {}).get("field") == field:
-                self.money_hold = None
-            try:
-                self.cdp.eval("(window.DVM.stop(), 'ok')")
-                self.go_home()
-                self.active = False
-                self.start(FALLBACK_FIELD if field != FALLBACK_FIELD else "Amethyst Isle")
-            except Exception as e:
-                self.fail(f"relance après retrait : {e}")
             return
+        to = self.safe_field(field)
         try:
-            self.cdp.eval("window.DVM && window.DVM.stop(), 'ok'")
-        except Exception:
-            pass
-        self.active = False
+            self.cdp.eval("(window.DVM.stop(), 'ok')")
+            self.go_home()
+            self.active = False
+            self.start(to)
+        except Exception as e:
+            self.log(f"relance après retrait ratée : {e}")
+            self.active = False
+            self.resume = {"field": to, "since": now, "why": "retrait du serveur"}
         self._save()
-        os.makedirs(os.path.dirname(self.block_path()), exist_ok=True)
-        with open(self.block_path(), "w", encoding="utf-8") as f:
-            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "phase": phase, "drop": drop, "fields": [field] + others}, f, ensure_ascii=False)
-        self.blocked = "server_rejected"
-        self.event("DVM_FAIL", reason="server_rejected", phase=phase, drop=drop,
-                   why="cristaux retirés par le serveur sur un deuxième champ en 24 h : DVM arrêté, pas de relance sans accord d'Alix")
-        self.notify(f"ARRÊT : le serveur a retiré des cristaux sur un deuxième champ en 24 h ({field}, après {', '.join(others) or '?'}). "
-                    "DVM est arrêté et bloqué (bridge/control/dvm_blocked).")
-        self.log(f"DVM_FAIL server_rejected : {drop} (phase {phase})")
+
+    # ------------------------------------------------------------ admin (point 4) et reprise automatique (point 5)
+    def admin_path(self):
+        return os.path.join(self.bridge, "control", "admin_stop")
+
+    def admin_stopped(self):
+        return os.path.exists(self.admin_path())
+
+    def admin_message(self, ev):
+        """Ligne de chat -> raison de couper le minage, ou None. Comptes dans bridge/admins.json ({"admins": [], "devs": []}) :
+        tout message d'un admin ; message d'un dev ou du système seulement s'il parle de bot, triche, avertissement, etc.
+        Le texte reste une donnée : il coupe le minage, il ne commande rien d'autre."""
+        who, text = str(ev.get("from") or "").strip().lower(), str(ev.get("text") or "")
+        try:
+            d = json.load(open(os.path.join(self.bridge, "admins.json"), encoding="utf-8"))
+            admins, devs = ({str(x).lower() for x in d.get(k) or []} for k in ("admins", "devs"))
+        except (OSError, ValueError, AttributeError):
+            admins, devs = set(), set()
+        if who in admins:
+            return f"message de l'admin {who} : {text[:160]}"
+        if who in devs and WARN_RE.search(text):
+            return f"message du dev {who} : {text[:160]}"
+        if not who and ev.get("system") and not re.search(r" (JOINED|LEFT) THE GAME$", text) and WARN_RE.search(text):
+            return f"message du serveur : {text[:160]}"
+        return None
+
+    def gone_check(self, now=None, force=False):
+        """Fermeture par le serveur (NET.err du client : compte banni, expulsé) -> raison, une fois par nouvelle erreur."""
+        now = now or time.time()
+        if not force and now - self.t_err < 3:
+            return None
+        self.t_err = now
+        try:
+            err = self.cdp.eval("(() => { const N = window.__mine && window.__mine.NET; return N && N.gone ? String(N.err || '') : ''; })()")
+        except Exception:
+            return None
+        err = err if isinstance(err, str) else ""
+        old, self.net_err = self.net_err, err
+        return f"le serveur nous a sortis : {err[:80]}" if err != old and GONE_RE.search(err) else None
+
+    def admin_stop(self, why):
+        """Coupe le minage jusqu'à l'accord d'Alix (elle retire bridge/control/admin_stop)."""
+        if self.admin_stopped():
+            return
+        os.makedirs(os.path.dirname(self.admin_path()), exist_ok=True)
+        with open(self.admin_path(), "w", encoding="utf-8") as f:
+            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "why": why}, f, ensure_ascii=False)
+        self.resume = None
+        self.stop(reason="admin")
+        self.event("ADMIN_ALERT", why=why)
+        self.notify(f"MINAGE COUPÉ : {why}. Rien ne repart sans toi (retirer bridge/control/admin_stop, ou me le dire).")
+
+    def idle_check(self, stopped=False, now=None):
+        """Rien miné, vendu ni fabriqué PAR DVM depuis 10 min, sans STOP ni coupure admin : True = relancer (voir relaunch)."""
+        now = now or time.time()
+        if stopped or self.admin_stopped():
+            self.t_act, self.idle_n = now, 0
+            return False
+        if now - self.t_idle < 30:
+            return False
+        self.t_idle = now
+        try:
+            key = self.cdp.eval("(() => { const M = window.__mine, S = M && M.state, D = window.DVM; if (!S) return ''; const sum = o => "
+                                "Object.values(o || {}).reduce((a, b) => a + (+b || 0), 0); return [Math.round(S.coinsAll || 0), sum(S.rec), "
+                                "sum(S.bag), D && D.crafted || 0].join(); })()")
+        except Exception:
+            key = None
+        if self.active and isinstance(key, str) and key and key != self.act_key:
+            if self.act_key is not None:
+                self.idle_n = 0
+            self.act_key, self.t_act = key, now
+        return now - self.t_act >= IDLE_S
+
+    def relaunch(self, why, now=None):
+        """Reprise automatique : DVM relancé depuis la Homestead ; page absente, ou deuxième essai de suite sans effet :
+        navigateur relancé, puis try_resume repart dès le retour en jeu. Un essai toutes les 10 min, un message par heure."""
+        now = now or time.time()
+        self.t_act, self.idle_n = now, self.idle_n + 1
+        field = self.field if self.field_ok(self.field, now) else self.safe_field()
+        mins, how = IDLE_S // 60, "DVM relancé"
+        if self.active:
+            self.stop(reason="reprise automatique")
+        try:
+            live = self.cdp.eval("(() => { const M = window.__mine; return !!(M && M.state && M.NET && M.NET.live); })()") is True
+        except Exception:
+            live = False
+        self.resume = {"field": field, "since": now, "why": "reprise automatique"}
+        if live and self.idle_n < 2:
+            try:
+                self.go_home()
+                self.start(field)
+                self.resume = None
+            except Exception as e:
+                how = f"relance ratée ({str(e)[:80]}), nouvel essai en cours"
+        elif self.idle_n >= 2:
+            kill_browser()
+            how = "navigateur relancé, DVM repart au retour en jeu"
+        else:
+            how = "retour en jeu par les menus, puis DVM"
+        self._save()
+        self.event("AUTO_RESUME", why=why, field=field, n=self.idle_n, how=how)
+        a = self.watch["alerts"]
+        if now - a.get("auto_resume", 0) >= 3600:
+            a["auto_resume"] = now
+            self._save_watch()
+            self.notify(f"Reprise automatique : rien miné, vendu ni fabriqué depuis {mins} min ({why}). {how[0].upper() + how[1:]}, champ {field}.")
 
     # ------------------------------------------------------------ messages, alerte STALLED, compte rendu
     def event(self, kind, /, **kw):
@@ -485,7 +609,7 @@ class Supervisor:
             self.log(f"message non déposé : {e}")
 
     def _load_watch(self):
-        base = {"samples": [], "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
+        base = {"samples": [], "mined": [], "losses": [], "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
         try:
             d = json.load(open(os.path.join(self.bridge, "stall_state.json"), encoding="utf-8"))
             base.update({k: v for k, v in d.items() if k in base and isinstance(v, type(base[k]) if base[k] is not None else object)})
@@ -499,6 +623,11 @@ class Supervisor:
         if now - self.t_watch < 60:
             return
         self.t_watch = now
+        if self.active:
+            try:
+                self.sync_banned(now=now)
+            except Exception as e:
+                self.log(f"liste noire non envoyée : {e}")
         w, st = self.watch, (self.status or {}) if self.active else {}
         try:
             total = float(self.cdp.eval("window.__mine && window.__mine.state ? Math.round(window.__mine.state.coinsAll || 0) : 0") or 0)
@@ -640,7 +769,7 @@ class Supervisor:
         DVM est arrêté, le bot repasse par les menus (boucle vision), puis try_resume relance DVM et le mode argent
         dès que la page est de nouveau en jeu."""
         now = now or time.time()
-        field = self.field or FALLBACK_FIELD
+        field = self.field or self.safe_field()
         self.save_learned()
         self.active = False
         self.crashes = [t for t in self.crashes if now - t < 86400] + [now]
@@ -654,7 +783,7 @@ class Supervisor:
     def try_resume(self, now=None):
         """Relance DVM après un plantage ou un redémarrage du navigateur. True si DVM est reparti."""
         now = now or time.time()
-        if not self.resume or self.active or self.blocked or os.path.exists(self.block_path()):
+        if not self.resume or self.active or self.admin_stopped():
             return False
         if now - self.t_resume_try < 30:
             return False
@@ -702,7 +831,7 @@ class Supervisor:
         if pct < limit or not between:
             return
         self.t_restart = now
-        field = self.field or FALLBACK_FIELD
+        field = self.field or self.safe_field()
         self.stop(reason="redémarrage préventif du navigateur")
         self.resume = {"field": field, "since": now, "why": "redémarrage préventif"}
         self._save()
@@ -895,7 +1024,7 @@ class Supervisor:
                 return
             except Exception as e:
                 why = f"{why} ; nouvel essai raté : {e}"
-        elif stall and cur and cur != FALLBACK_FIELD:
+        elif stall and cur and cur != self.safe_field():
             # Deuxième blocage en 10 min : ce champ est écarté (aussi pour le mode argent), DVM se rabat ailleurs.
             # Pas de chemin : 30 min seulement (souvent un départ du mauvais endroit, ex. juste après un PNJ : 18/12,
             # Emerald Terrace écartée 2 h alors que le chemin existait) ; aucun gain : 2 h.
@@ -908,8 +1037,8 @@ class Supervisor:
                 self.go_home()
                 self.active = False
                 self.manual_field_until = time.time() + 1800
-                self.start(FALLBACK_FIELD)
-                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=FALLBACK_FIELD, why=why[:160], until_h=round((self.bad_fields[bad] - time.time()) / 3600, 1))
+                self.start(self.safe_field(bad))
+                self.event("DVM_FIELD_BLOCKED", field=bad, fallback=self.field, why=why[:160], until_h=round((self.bad_fields[bad] - time.time()) / 3600, 1))
                 return
             except Exception as e:
                 why = f"{why} ; repli raté : {e}"
@@ -968,6 +1097,19 @@ class Supervisor:
         self.event("DVM_CMD", op=op, result=str(r)[:300])
         return r
 
+    def count_mined(self, st, now):
+        """Cristaux minés, par minute (hausses du sac), gardés 1 h : le gain en face des pertes."""
+        bag, old = st.get("bag") or 0, self.bag_seen
+        self.bag_seen = bag
+        if old is None or bag <= old:
+            return
+        m = self.watch["mined"]
+        if m and now - m[-1][0] < 60:
+            m[-1][1] += bag - old
+        else:
+            m.append([round(now), bag - old])
+            self.watch["mined"] = [x for x in m if now - x[0] < LOSS_WINDOW_S]
+
     def poll(self):
         """Relevé (toutes les 10 s quand DVM est actif). Renvoie le statut (dict) ou None."""
         now = time.time()
@@ -1010,22 +1152,22 @@ class Supervisor:
         if self.active and st.get("version") not in (None, JS_VERSION):      # bot rechargé avec une nouvelle macro
             self.log(f"DVM {st.get('version')} -> {JS_VERSION} : réinjection")
             try:
-                self.start(self.field or FALLBACK_FIELD)
+                self.start(self.field or self.safe_field())
             except Exception as e:
                 self.fail(f"réinjection : {e}")
             return st
         drops = st.get("drops") or []
         if len(drops) < self.drops_seen:          # page réinjectée : D.drops repart de zéro
             self.drops_seen = 0
-        if st.get("field") in VOLCANO_FIELDS:
-            self.last_volcano_t, self.last_volcano_field = now, st.get("field")
+        if st.get("field") in TOLERATED:
+            self.last_tol = (now, st.get("field"))
+        self.count_mined(st, now)
         if len(drops) > self.drops_seen:
             self.drops_seen = len(drops)
-            if self.volcano_recent(st.get("field"), now):
-                self.volcano_loss({"sac": drops[-1]}, st.get("field"))
-            else:
-                self.server_rejected(drops[-1], st.get("phase"), st.get("field"))
-                return st
+            if now - self.t_reject > 60:      # le même retrait est souvent déjà traité par le réseau (NET_ADJ)
+                self.server_loss(drops[-1], st.get("phase"), st.get("field"), now)
+                if not self.active or self.status is not st or self.field != st.get("field"):
+                    return st
         tmp = os.path.join(self.bridge, "dvm.json.tmp")
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(st, f, ensure_ascii=False)

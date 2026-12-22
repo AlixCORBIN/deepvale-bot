@@ -198,41 +198,115 @@ def test_buy_refus_relance_dvm_arrete():
 
 # ---- v2 (ac-10) : cristaux retirés par le serveur, mode argent, défi, nouveaux réglages ----
 
-def _rejet(sup, champ):
+def _perte(sup, champ, n=300, **kw):
     sup.go_home = lambda: None
-    sup.server_rejected({"perdu": 300}, "farm", champ)
+    sup.active = True
+    sup.server_loss({"rec": {"white": n}, "bag": {}}, "farm", champ, **kw)
 
 
-def test_retrait_hors_volcan_interdit_le_champ_et_continue(monkeypatch):
+def _messages(d):
+    p = os.path.join(d, "outbox")
+    return [json.load(open(os.path.join(p, f)))["text"] for f in sorted(os.listdir(p))] if os.path.isdir(p) else []
+
+
+def test_retrait_autre_champ_interdit_lui_seul_et_continue(monkeypatch):
     sup, evs, d = make([])
     starts = []
     monkeypatch.setattr(sup, "start", lambda f: starts.append(f))
-    _rejet(sup, "Bamboo Grove")
-    assert sup.settings["banFields"] == ["bamboo"] and starts == ["Quartz Ring"] and not sup.blocked
-    assert [k for k, _ in evs] == ["FIELD_REJECTED"]
-    assert "Bamboo Grove" in open(os.path.join(d, "outbox", os.listdir(os.path.join(d, "outbox"))[0])).read()
-    _rejet(sup, "Bamboo Grove")                    # même champ, retrait différé : toujours pas d'arrêt, pas de 2e message
-    assert not sup.blocked and len(os.listdir(os.path.join(d, "outbox"))) == 1
+    _perte(sup, "Bamboo Grove")
+    assert sup.banned() == {"Bamboo Grove"} and starts == ["Quartz Ring"]
+    assert len(_messages(d)) == 1 and "Bamboo Grove" in _messages(d)[0]
+    _perte(sup, "Bamboo Grove")                    # retrait différé sur le même champ : pas de deuxième message
+    assert len(_messages(d)) == 1
+    _perte(sup, "Emerald Terrace")                 # deuxième champ en 24 h : interdit aussi, toujours pas d'arrêt
+    assert sup.banned() == {"Bamboo Grove", "Emerald Terrace"} and len(starts) == 3
+    assert not any(k == "DVM_FAIL" for k, _ in evs)
 
 
-def test_deuxieme_champ_retire_en_24h_arrete_dvm(monkeypatch):
+def test_retrait_tolere_journalise_et_continue(monkeypatch):
     sup, evs, d = make([])
-    monkeypatch.setattr(sup, "start", lambda f: None)
-    _rejet(sup, "Bamboo Grove")
-    _rejet(sup, "Quartz Cavern")
-    assert sup.blocked == "server_rejected" and not sup.active
-    assert [kw["reason"] for k, kw in evs if k == "DVM_FAIL"] == ["server_rejected"]
-    assert os.path.exists(os.path.join(d, "control", "dvm_blocked"))
-    monkeypatch.undo()
-    with pytest.raises(RuntimeError):
-        sup.start("Quartz Ring")
+    starts = []
+    monkeypatch.setattr(sup, "start", lambda f: starts.append(f))
+    sup.status = {"field": "Quartz Cavern", "boost": [{"id": "totem", "f": "cavern", "n": 3, "left": 90}], "buffs": {"CRYSTAL TONIC": 60}}
+    sup.watch["mined"] = [[time.time() - 600, 10_000]]
+    for champ in ("Quartz Cavern", "Prism Plateau", "Pyrite Steps"):
+        _perte(sup, champ, 100)
+    assert not starts and sup.active and not sup.banned() and not _messages(d)
+    rec = [json.loads(x) for x in open(os.path.join(d, "losses.jsonl"))]
+    assert [r["field"] for r in rec] == ["Quartz Cavern", "Prism Plateau", "Pyrite Steps"]
+    assert rec[0]["n"] == 100 and rec[0]["ts"] and rec[0]["boosts"]["buffs"] and rec[0]["boosts"]["field"][0]["n"] == 3
+
+
+def test_pertes_au_dela_de_5_pour_cent_laissent_le_champ_une_heure(monkeypatch):
+    sup, _, d = make([])
+    starts = []
+    monkeypatch.setattr(sup, "start", lambda f: starts.append(f))
+    now = time.time()
+    sup.watch["mined"] = [[now - 4000, 1_000_000], [now - 600, 10_000]]      # au-delà d'1 h : ne compte pas
+    _perte(sup, "Prism Plateau", 400, now=now)
+    assert not starts
+    _perte(sup, "Prism Plateau", 200, now=now + 5)
+    assert starts == ["Quartz Ring"] and len(_messages(d)) == 1 and "1 h" in _messages(d)[0]
+    assert not sup.field_ok("Prism Plateau", now + 3000) and sup.field_ok("Prism Plateau", now + 3700)
+    assert not sup.banned()
+
+
+def test_fin_de_mise_a_l_ecart_rend_le_champ_a_la_page():
+    sup, _, _ = make([])
+    now = time.time()
+    sup.bad_fields["Prism Plateau"] = now + 100
+    sup.sync_banned(now=now)
+    assert '["prism"]' in sup.cdp.calls[-1]
+    n = len(sup.cdp.calls)
+    sup.sync_banned(now=now + 50)
+    assert len(sup.cdp.calls) == n
+    sup.sync_banned(now=now + 200)
+    assert "new Set([])" in sup.cdp.calls[-1]
+
+
+def test_cristaux_mines_comptes_aux_hausses_du_sac():
+    sup, _, _ = make([])
+    for t, bag in ((1000, 50), (1010, 150), (1020, 0), (1030, 80), (1100, 90)):
+        sup.count_mined({"bag": bag}, t)
+    assert [n for _, n in sup.watch["mined"]] == [180, 10]
+
+
+def test_retrait_relance_ratee_garde_une_reprise(monkeypatch):
+    sup, _, _ = make([])
+    def boum(f):
+        raise RuntimeError("page absente")
+    monkeypatch.setattr(sup, "start", boum)
+    _perte(sup, "Bamboo Grove")
+    assert sup.resume["field"] == "Quartz Ring"
+
+
+def test_champ_deja_retire_refuse_au_depart():
+    # champ touché : interdit même si banFields est vidé ; Cavern et Prism, eux, sont rendus (accord du dev)
+    sup, _, d = make([])
+    json.dump({"Quartz Cavern": 1.0, "Bamboo Grove": 2.0}, open(os.path.join(d, "rejected_fields.json"), "w"))
+    sup.go_home = sup.ensure = lambda: None
+    sent = []
+    sup.cdp.eval = lambda js, **k: (sent.append(js), "object" if js == "typeof window.__mine" else 0)[1]
+    sup.start("Bamboo Grove")
+    assert sup.field == "Quartz Ring"
+    assert any('banned = new Set(["bamboo"])' in c for c in sent)
+
+
+def test_retrait_deja_traite_pas_impute_au_champ_suivant(monkeypatch):
+    n = []
+    drop = [{"quand": "19:00:00", "perdu": 300, "phase": "farm"}]
+    sup, _, _ = make([status(drops=drop), "[]"])
+    monkeypatch.setattr(sup, "server_loss", lambda *a: n.append(a))
+    sup.active, sup.t_reject, sup.t_replan = True, time.time(), time.time()
+    sup.poll()
+    assert not n
 
 
 def test_meme_perte_signalee_une_seule_fois(monkeypatch):
     drop = [{"quand": "19:00:00", "perdu": 300, "phase": "farm"}]
     sup, evs, _ = make([status(drops=drop), "ok", status(drops=drop)])
     n = []
-    monkeypatch.setattr(sup, "server_rejected", lambda *a: n.append(a))
+    monkeypatch.setattr(sup, "server_loss", lambda *a: n.append(a))
     sup.active, sup.t_replan = True, time.time()
     sup.poll()
     sup.t_status = 0
@@ -357,7 +431,7 @@ def test_dvm_upgrade_niveau_vise():
 
 
 def test_ancien_retrait_pas_resignale_au_demarrage():
-    sup, evs, _ = make([1])
+    sup, evs, _ = make(["object", 1])
     sup.ensure = lambda: None
     sup.start.__func__  # présent
     try:
@@ -367,7 +441,7 @@ def test_ancien_retrait_pas_resignale_au_demarrage():
     assert sup.drops_seen == 1
 
 
-def test_quete_qui_debloque_passe_avant_le_mode_argent():
+def test_quete_qui_debloque_passe_avant_le_mode_argent(monkeypatch):
     sup, evs, d = make([])
     sup.money = True
     plan = {"field": "Emerald Terrace", "quest": "THE OLD RECIPE", "goal": {"t": "mine", "field": "emerald", "n": 11000},
@@ -470,18 +544,6 @@ def test_champ_de_quete_ecarte_rend_la_main_au_mode_argent():
     assert sup.money_hold is None and any(e[0] == "DVM_MONEY" for e in evs)
 
 
-def test_retrait_au_volcan_compte_sans_bloquer():
-    sup, evs, d = make([])
-    sup.active, sup.field = True, "Obsidian Shelf"
-    sup.volcano_loss({"rec": {"purple": 36}, "bag": {"purple": 35}}, "Obsidian Shelf")
-    assert sup.active and not os.path.exists(sup.block_path())
-    assert any(e[0] == "VOLCANO_LOSS" for e in evs)
-    assert "purple" in open(os.path.join(d, "volcano_losses.jsonl")).read()
-    assert sup.volcano_recent("Quartz Ring", time.time()) is False
-    sup.last_volcano_t = time.time() - 60
-    assert sup.volcano_recent("Quartz Ring")      # retrait à la sauvegarde juste après le volcan
-
-
 def test_routine_multiplicateurs_selon_esperance():
     g = {"eggs": False, "draw": False}
     d = dvm.Supervisor.spend_special
@@ -491,7 +553,7 @@ def test_routine_multiplicateurs_selon_esperance():
     assert d({"kind": "forge", "payback_h": 5}, g, False).startswith("objectif")
 
 
-def test_quete_sans_champ_fabrique_puis_boit():
+def test_quete_sans_champ_fabrique_puis_boit(monkeypatch):
     # 21/12 : VALLEY AND PEAK et DEEP SILK figées deux jours, il ne restait qu'un tonicKeen et un fertilizer à boire
     sup, evs, d = make([])
     sup.money = False
@@ -564,7 +626,7 @@ def test_achat_vise_achete_des_que_possible(monkeypatch):
     assert got == ["scepter"] and sup.goal is None
 
 
-def test_deux_fabrications_de_quete_ne_s_ecrasent_pas():
+def test_deux_fabrications_de_quete_ne_s_ecrasent_pas(monkeypatch):
     # 21/12 : dvm_craft remplaçait la commande, le fertilizer effaçait le tonicKeen
     sup, evs, _ = make([])
     sup.cdp.replies = ["ok", 0, "ok", "ok", 0, "ok"]
@@ -613,31 +675,91 @@ def test_stalled_achat_en_attente_des_quetes_n_alerte_pas():
         assert len([1 for k, kw in evs if k == "STALLED" and kw["what"] == "goal"]) == n
 
 
-def test_retrait_apres_volcan_impute_selon_la_couleur():
-    # 22/12 : 250 cristaux blancs retirés au Quartz Cavern, comptés à tort pour l'Obsidian Shelf (violet et vert)
+def test_retrait_impute_selon_la_couleur():
+    # 22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf (violet et vert), quitté 2 min plus tôt
     sup, _, _ = make([])
-    sup.last_volcano_t, sup.last_volcano_field = time.time() - 60, "Obsidian Shelf"
-    assert not sup.volcano_recent("Quartz Cavern", adj={"rec": {"white": 250}, "bag": {}})
-    assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"purple": 30}, "bag": {"purple": 29}})
-    sup.last_volcano_field = "Pyrite Steps"
-    assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"white": 5}})
-
-
-def test_blocage_pose_la_pause_avant_toute_boucle(monkeypatch):
-    # 22/12 : le retrait lu sur le réseau arrêtait DVM sans mettre le bot en pause (la boucle vision pouvait repartir)
-    sup, _, d = make([])
-    monkeypatch.setattr(sup, "start", lambda f: None)
-    assert not sup.is_blocked()
-    _rejet(sup, "Bamboo Grove")
-    assert not sup.is_blocked()
-    _rejet(sup, "Prism Plateau")
-    assert sup.is_blocked()
-    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
-    tick = src[src.index("    def tick(self):"):]
-    assert tick.index("self.dvm.is_blocked()") < tick.index("if self.dvm.active:", tick.index("self.dvm.watchdog"))
+    sup.last_tol = (time.time() - 60, "Obsidian Shelf")
+    assert sup.loss_field("Quartz Ring", {"rec": {"white": 250}, "bag": {}}) == "Quartz Ring"
+    assert sup.loss_field("Quartz Ring", {"rec": {"purple": 30}, "bag": {"purple": 29}}) == "Obsidian Shelf"
+    sup.last_tol = (time.time() - 2000, "Obsidian Shelf")
+    assert sup.loss_field("Quartz Ring", {"rec": {"purple": 30}}) == "Quartz Ring"
 
 
 def test_compte_rendu_part_meme_en_pause():
     sup, evs, d = make([1_000_000])
     sup.watchdog(True, time.mktime((2026, 12, 22, 20, 1, 0, 0, 0, -1)))
     assert [k for k, _ in evs] == ["DAILY_REPORT"] and json.load(open(os.path.join(d, "stall_state.json")))["report"] == "2026-12-22"
+
+
+# ---- règle du 22/12, points 4 et 5 : admin, reprise automatique ----
+
+def _admins(d):
+    json.dump({"admins": ["Patron"], "devs": ["Codeur"]}, open(os.path.join(d, "admins.json"), "w"))
+
+
+def test_message_admin_reconnu():
+    sup, _, d = make([])
+    _admins(d)
+    assert sup.admin_message({"from": "PATRON", "text": "SALUT"})
+    assert sup.admin_message({"from": "CODEUR", "text": "ARRETE TON BOT"})
+    assert not sup.admin_message({"from": "CODEUR", "text": "HELLO"})
+    assert sup.admin_message({"from": "", "text": "WARNING: SUSPICIOUS ACTIVITY", "system": True})
+    assert not sup.admin_message({"from": "", "text": "ADMIN JOINED THE GAME", "system": True})
+    assert not sup.admin_message({"from": "JOUEUR", "text": "TU VAS TE FAIRE BAN"})      # un joueur ne peut pas nous arrêter
+
+
+def test_expulsion_vue_une_seule_fois():
+    sup, _, _ = make(["", "YOU WERE KICKED", "YOU WERE KICKED", "THIS SERVER IS FULL"])
+    assert [bool(sup.gone_check(force=True)) for _ in range(4)] == [False, True, False, False]
+
+
+def test_coupure_admin_bloque_toute_relance():
+    sup, evs, d = make([])
+    sup.active, sup.field = True, "Quartz Ring"
+    sup.admin_stop("message de l'admin")
+    assert not sup.active and sup.admin_stopped() and len(_messages(d)) == 1
+    with pytest.raises(RuntimeError):
+        sup.start("Quartz Ring")
+    sup.resume = {"field": "Quartz Ring", "since": 0, "why": "x"}
+    assert not sup.try_resume()
+    assert not sup.idle_check(now=time.time() + 5000)
+    sup.admin_stop("encore")
+    assert len(_messages(d)) == 1
+
+
+def test_inactivite_de_10_min_demande_une_relance():
+    sup, _, _ = make([])
+    t = time.time() + 100
+    keys = iter(["1,1,1,0", "1,1,2,0", "1,1,2,0", "1,1,2,0", "1,9,9,0"])
+    sup.cdp.eval = lambda js, **k: next(keys)
+    sup.active = True
+    assert not sup.idle_check(now=t)
+    assert not sup.idle_check(now=t + 60)               # le sac monte
+    assert not sup.idle_check(now=t + 600)              # 9 min sans rien
+    assert sup.idle_check(now=t + 700)
+    sup.active = False                                  # DVM arrêté : la boucle vision ne compte pas comme une reprise
+    assert sup.idle_check(now=t + 760)
+    assert not sup.idle_check(stopped=True, now=t + 800)     # STOP : le compteur repart de zéro
+    assert sup.t_act == t + 800
+
+
+def test_relance_puis_navigateur_au_deuxieme_echec(monkeypatch):
+    sup, evs, d = make([])
+    starts, kills = [], []
+    monkeypatch.setattr(sup, "start", lambda f: starts.append(f))
+    monkeypatch.setattr(dvm, "kill_browser", lambda: kills.append(1))
+    sup.go_home = lambda: None
+    sup.cdp.eval = lambda js, **k: True
+    json.dump({"Bamboo Grove": 1.0}, open(os.path.join(d, "rejected_fields.json"), "w"))
+    sup.field = "Bamboo Grove"
+    sup.relaunch("DVM arrêté")
+    assert starts == ["Quartz Ring"] and not kills and sup.resume is None      # jamais dans un champ interdit
+    sup.relaunch("DVM arrêté")
+    assert kills == [1] and len(starts) == 1 and sup.resume["field"] == "Quartz Ring"
+    assert [k for k, _ in evs].count("AUTO_RESUME") == 2 and len(_messages(d)) == 1
+
+
+def test_tick_verifie_stop_puis_admin_avant_de_jouer():
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
+    tick = src[src.index("    def tick(self):"):]
+    assert tick.index("stop_requested()") < tick.index("self.guard_tick()") < tick.index("self.dvm_tick()") < tick.index("self.handle_menus(img)")

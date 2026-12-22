@@ -146,6 +146,7 @@ class Bot:
         self.sct = mss.MSS()
         self.state = "IDLE"
         self.paused = False
+        self.admin_why = None           # avertissement ou admin vu dans le chat (fils réseau), traité par guard_tick
         self.slashes = 0
         self._opchat_t = 0
         self._chat_t = 0
@@ -163,7 +164,7 @@ class Bot:
                                               os.path.join(BRIDGE, "net_mats.jsonl"))
             # Deux sources de chat, dédupliquées : trames websocket (NetWatch) et lignes du client (ClientChat).
             # Toutes deux tournent dans leur propre fil : la pause du bot et DVM ne les arrêtent pas.
-            self.chat_dedup = netwatch.ChatDedup(lambda ev: event("CHAT", **ev))
+            self.chat_dedup = netwatch.ChatDedup(self.on_chat)
             self.net = netwatch.NetWatch(
                 CFG["cdp_port"], self.chat_dedup, log,
                 sample_dir=os.path.join(BRIDGE, "net_samples") if CFG.get("net_sample") else None,
@@ -317,14 +318,10 @@ class Bot:
             for a in adjs:
                 field = (self.dvm.status or {}).get("field")
                 event("NET_ADJ", field=field, phase=(self.dvm.status or {}).get("phase"), **a)
-                # Règle d'Alix (18/12) : tout retrait de l'anti-triche, quelle que soit sa taille, sur un champ normal
-                # (volcan : exception autorisée par le dev, comptée) -> arrêt immédiat, dvm_blocked, Alix prévenue (DVM_FAIL réveille le brain).
+                # Retrait de l'anti-triche, quelle que soit sa taille : compté, jamais d'arrêt (règle du 22/12, dvm.server_loss)
                 if any(isinstance(v, dict) and any((n or 0) > 0 for n in v.values() if isinstance(n, (int, float)))
                        or (k in ("coins", "coinsAll") and isinstance(v, (int, float)) and v > 0) for k, v in a.items()):
-                    if self.dvm.volcano_recent(field, adj=a):
-                        self.dvm.volcano_loss(a, field)          # exception volcan : compté, pas bloquant
-                    else:
-                        self.dvm.server_rejected({"adj": a, "field": field}, (self.dvm.status or {}).get("phase"), field)
+                    self.dvm.server_loss(a, (self.dvm.status or {}).get("phase"), field)
         if time.time() - self._lb_t > 300:
             self._lb_t = time.time()
             self.write_leaderboard()
@@ -603,6 +600,36 @@ class Bot:
         self.save_quest()
         self.set_state("IDLE")
         self.write_status()
+
+    def on_chat(self, ev):
+        """Ligne de chat (réseau ou client) : journalisée ; un avertissement ou un admin fait couper le minage au prochain tick."""
+        event("CHAT", **ev)
+        why = self.dvm.admin_message(ev) if getattr(self, "dvm", None) else None
+        if why:
+            self.admin_why = why
+
+    def guard_tick(self):
+        """Points 4 et 5 de la règle du 22/12. True si le tick s'arrête là."""
+        # hors DVM, la page peut être sur le menu : vérifier l'expulsion avant de cliquer PLAY
+        why, self.admin_why = self.admin_why or self.dvm.gone_check(force=not self.dvm.active and not self.paused), None
+        if why:
+            self.dvm.admin_stop(why)
+        if self.dvm.admin_stopped():
+            self.dvm.idle_check(stopped=True)
+            if not self.paused:
+                self.pause("minage coupé : admin ou avertissement (bridge/control/admin_stop)")
+                return True
+            return False
+        # connexion refusée : Alix se connecte à la main (règle des identifiants), relancer n'y changerait rien
+        if self.dvm.idle_check(stopped=self.paused and self.problem == "LOGIN_REQUIRED"):
+            why = f"en pause : {self.problem}" if self.paused else ("DVM actif mais bloqué" if self.dvm.active else "DVM arrêté")
+            inp.release_all()
+            self.unpause()
+            self.fails, self.quest = 0, None
+            self.dvm.relaunch(why)
+            self.set_state("DVM" if self.dvm.active else "IDLE")
+            return True
+        return False
 
     PAUSE_FLAG = "/tmp/bot_paused"
 
@@ -1174,10 +1201,6 @@ class Bot:
         if self.in_game(img):
             self.chat_tick(img)
         st = self.dvm.poll()
-        if self.dvm.blocked and not self.paused:
-            # cristaux retirés par le serveur : pause (DVM_FAIL déjà émis), rien ne repart sans Alix
-            self.pause("DVM : cristaux retirés par le serveur (voir bridge/control/dvm_blocked)")
-            return
         if st:
             self.money = st.get("coins", self.money)
             if st.get("bagCap"):
@@ -1227,11 +1250,10 @@ class Bot:
                 self.dvm.stop("STOP")
             if not self.paused:
                 self.pause("STOP")
+            self.dvm.idle_check(stopped=True)
             time.sleep(2)
             return
-        if self.dvm.is_blocked() and not self.paused:
-            # retrait du serveur : tout s'arrête, boucle vision comprise, tant que dvm_blocked existe (22/12)
-            self.pause("DVM bloqué : cristaux retirés par le serveur (voir bridge/control/dvm_blocked)")
+        if self.guard_tick():
             return
         self.dvm.watchdog(self.paused)
         if self.dvm.active:
@@ -1292,6 +1314,8 @@ class Bot:
         if self.state in ("IDLE", "LOGIN_REQUIRED", "UNKNOWN_SCREEN", "STUCK"):
             self.cycle_t0 = self.cycle_t0 or time.time()
             self.set_state("GO_SELL" if (self.bag_pct or 0) >= 100 else "GO_FIELD")
+        elif self.state == "GO_FIELD" and "Amethyst Isle" in self.dvm.banned():
+            time.sleep(1)               # la boucle vision ne connaît que ce champ, interdit : la reprise automatique relance DVM
         elif self.state == "GO_FIELD":
             if self.go_field():
                 self.location, self.fails = "champ_amethyste", 0

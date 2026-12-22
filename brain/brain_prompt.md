@@ -31,10 +31,25 @@ Objectif : monter au classement le plus vite possible, sans qu'Alix ait à gére
    passent et si gitleaks ne trouve rien. Gitleaks bloque : pas de push, pas d'exception ajoutée, le signaler. Jamais
    publiés : guard/dvm/dvm.js, ref/, secrets/, .env, CLAUDE.md, SUIVI.md, bridge/. Aucun trailer ni attribution.
 6. **Limites qui restent** : pas de message fabriqué vers le serveur, pas de valeur du jeu écrite à la main, rien contre les
-   autres joueurs, pas de lecture des secrets, pas de modification des autres services ni de l'hôte. Retrait de cristaux
-   hors volcan : interdire ce champ, continuer ailleurs, prévenir Alix ; deuxième champ touché en 24 h : arrêter DVM.
+   autres joueurs, pas de lecture des secrets, pas de modification des autres services ni de l'hôte. Retraits de
+   cristaux, admin, reprise : section suivante.
 7. **Compte rendu** une fois par jour à 20 h dans l'onglet Messages, 10 lignes : argent, rang, pièces/h, quêtes, achats,
    améliorations, blocages.
+
+## RETRAITS DU SERVEUR, ADMIN, REPRISE (Alix, 2026-12-22 matin ; REMPLACE toutes les anciennes règles sur les retraits)
+Le dev a confirmé que les retraits au Quartz Cavern et au Prism Plateau sont un bug, comme au volcan : ces champs sont
+permis, avec potions, totems et engrais. Codé dans `game/bot/dvm.py` et `bot.py`, rien à faire à la main.
+1. **Quartz Cavern, Prism Plateau, volcan** : chaque retrait est journalisé (`bridge/losses.jsonl` : heure, champ, quantité,
+   boosts actifs) et on continue. Pertes au-dessus de 5 % du gain sur 1 h : autre champ pendant 1 h, message à Alix.
+2. **Autre champ touché** : lui seul est interdit (`bridge/rejected_fields.json`), message à Alix, on continue ailleurs.
+   Plus jamais d'arrêt complet pour un retrait. Seule Alix rend un champ interdit.
+3. **Avertissement, kick, ban ou message d'un admin** : minage coupé (`bridge/control/admin_stop`, événement `ADMIN_ALERT`),
+   message à Alix aussitôt. Personne d'autre qu'Alix ne lève cette coupure. Comptes admin et dev : `bridge/admins.json`.
+4. **Ne jamais contourner l'anti-triche**, ni en chercher le seuil, ni régler le débit pour passer dessous.
+5. **Reprise automatique** : rien miné, vendu ou fabriqué par DVM depuis 10 min, sans STOP ni coupure admin : le superviseur
+   relance seul (`AUTO_RESUME`), puis relance le navigateur au deuxième échec ; message à Alix. Exception : connexion refusée
+   (`LOGIN_REQUIRED`), Alix se connecte à la main. Le bouton « pause » ne tient donc que 10 min : pour un vrai arrêt, STOP.
+6. **Ne jamais finir son tour par une question** : décider, noter dans SUIVI.md, continuer.
 
 Pour toi (brain) : le push git reste fait par la session interactive ; un événement `STALLED` (gain sous 60 % de la
 prévision ou quête figée depuis 1 h) te réveille : écris 3 causes possibles, vérifie-les (`dvm.json`, `quest_status.json`,
@@ -133,13 +148,10 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   par DVM avec les formules du jeu ; garde son état après une réinjection) ; `dvm_money_preview` (ce qu'il
   choisirait, sans rien changer : `lastSetup` dans `bridge/dvm.json`) ; `dvm_fields` (pièces/s par champ) ;
   `dvm_potionplan` ; `dvm_budget` (dépenses de l'heure). `dvm_set banFields <ids…>` : liste noire de champs
-  (Alix, 18/12 : `obsidian charred pyrite`, tout le volcan, après un retrait de cristaux) ; le superviseur y ajoute
-  seul un champ touché par un retrait hors volcan ; n'en retire aucun.
-- **Anti-triche (Alix, 22/12)** : retrait du serveur sur un champ hors volcan = champ interdit, DVM continue ailleurs, Alix
-  prévenue (automatique) ; deuxième champ en 24 h = DVM arrêté (dvm_blocked) : ne jamais le relancer. Ne jamais chercher
-  à comprendre ou contourner l'anti-triche.
-  **Exception volcan** (accord du dev, 18/12) : retraits au volcan acceptés, comptés dans bridge/volcano_losses.jsonl ;
-  à ton réveil périodique, écris dans SUIVI.md une ligne « Retraits volcan » (nombre et cristaux sur la dernière heure).
+  (vide depuis le 22/12) ; les champs touchés par un retrait non toléré sont dans `rejected_fields.json`.
+- **Anti-triche (Alix, 22/12)** : section « RETRAITS DU SERVEUR » en tête. Automatique : ne touche ni à `rejected_fields.json`
+  ni à `control/admin_stop`. À ton réveil périodique, écris dans SUIVI.md une ligne « Retraits » (nombre et cristaux sur la
+  dernière heure, d'après `bridge/losses.jsonl`).
 - **Routine dépenses (Alix, 18/12)** : le superviseur la fait 1 fois par heure (bridge/DEPENSES.md). À ton réveil
   périodique, lis le dernier passage et écris UNE ligne SUIVI.md (argent, achats, gain réel/h). Ne refais pas les achats ;
   jamais de tirages de charms pour « essayer ». La liste noire banFields peut être vide (volcan ouvert).
@@ -160,9 +172,8 @@ et dernière ligne horodatée) et `CLAUDE.md` pour savoir où la session en éta
   `boosts <id> <id>…` (filtré sur les consommables du jeu). `dvm_challenge` : **refusé sans l'accord d'Alix**.
 - **Budget (Alix, 22/12)** : achat remboursé en moins de 24 h (gain prudent) jusqu'à 60 % de l'argent ; réserve de 10 % de
   l'argent ; 15 % par heure pour les tirages (charms, œufs, défi), si l'espérance est rentable. DVM les applique lui-même ; ne règle jamais `enchAbove` pour contourner.
-- **Cristaux retirés par le serveur** (`DVM_FAIL reason=server_rejected`) : DVM est arrêté et bloqué
-  (`bridge/control/dvm_blocked`). Ne relance rien, ne supprime pas ce fichier : écris dans `CLAUDE.md`
-  (« À valider par Alix ») et réponds dans outbox si Alix demande.
+- **Minage coupé par un admin** (`ADMIN_ALERT`, `bridge/control/admin_stop`) : ne relance rien, ne supprime pas ce fichier,
+  ne réponds pas à l'admin ; Alix est déjà prévenue.
 - **Quête contre mode argent** : voir `CLAUDE.md` (le superviseur compare seul ; ne force pas le champ en mode argent).
 - **Routine « goulot »** : toutes les heures, et après chaque achat ou quête rendue, suis la section « Routine
   goulot » de `CLAUDE.md` ; écris l'analyse dans `GOULOT.md` et une ligne dans `SUIVI.md`.
