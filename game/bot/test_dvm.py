@@ -621,3 +621,17 @@ def test_retrait_apres_volcan_impute_selon_la_couleur():
     assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"purple": 30}, "bag": {"purple": 29}})
     sup.last_volcano_field = "Pyrite Steps"
     assert sup.volcano_recent("Quartz Cavern", adj={"rec": {"white": 5}})
+
+
+def test_blocage_pose_la_pause_avant_toute_boucle(monkeypatch):
+    # 22/12 : le retrait lu sur le réseau arrêtait DVM sans mettre le bot en pause (la boucle vision pouvait repartir)
+    sup, _, d = make([])
+    monkeypatch.setattr(sup, "start", lambda f: None)
+    assert not sup.is_blocked()
+    _rejet(sup, "Bamboo Grove")
+    assert not sup.is_blocked()
+    _rejet(sup, "Prism Plateau")
+    assert sup.is_blocked()
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
+    tick = src[src.index("    def tick(self):"):]
+    assert tick.index("self.dvm.is_blocked()") < tick.index("if self.dvm.active:", tick.index("self.dvm.watchdog"))

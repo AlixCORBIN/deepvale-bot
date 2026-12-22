@@ -1229,6 +1229,10 @@ class Bot:
                 self.pause("STOP")
             time.sleep(2)
             return
+        if self.dvm.is_blocked() and not self.paused:
+            # retrait du serveur : tout s'arrête, boucle vision comprise, tant que dvm_blocked existe (22/12)
+            self.pause("DVM bloqué : cristaux retirés par le serveur (voir bridge/control/dvm_blocked)")
+            return
         self.dvm.watchdog(self.paused)
         if self.dvm.active:
             self.dvm_tick()

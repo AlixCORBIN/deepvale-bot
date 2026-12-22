@@ -385,6 +385,10 @@ class Supervisor:
                 self.start(field or FALLBACK_FIELD)
         return "ok" if r.get("ok") else f"échec : {r.get('why')}"
 
+    def is_blocked(self):
+        """Le fichier fait foi : il survit aux redémarrages, et seule Alix le retire."""
+        return os.path.exists(self.block_path())
+
     def volcano_recent(self, field, now=None, adj=None):
         """Retrait imputable au volcan : champ du volcan, ou volcan quitté depuis moins de 15 min ET couleurs retirées qui
         existent dans le champ quitté (22/12 : du blanc retiré au Quartz Cavern passait pour l'Obsidian Shelf, sans blanc)."""
