@@ -820,3 +820,15 @@ def test_onglet_fige_relance_le_navigateur(monkeypatch):
     sup.t_status, sup.no_mine_since = 0, time.time() - dvm.NO_MINE_GRACE_S - 1
     sup.poll()
     assert kills == [1] and sup.resume["field"] == "Charred Grove" and not sup.active
+
+
+def test_baisse_du_sac_vue_par_la_page_ignoree_si_le_reseau_est_lu(monkeypatch):
+    # 22/12 08:30 : achat du convoyeur à la fin de la vente pris pour un retrait, sans aucune trame adj
+    drop = [{"quand": "8:30:05 AM", "perdu": 1395, "phase": "convoyeur"}]
+    for live, n in ((True, 0), (False, 1)):
+        got = []
+        sup, _, _ = make([status(drops=drop), "[]"])
+        monkeypatch.setattr(sup, "server_loss", lambda *a: got.append(a))
+        sup.net_live, sup.active, sup.t_replan = (lambda v=live: v), True, time.time()
+        sup.poll()
+        assert len(got) == n

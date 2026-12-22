@@ -174,6 +174,7 @@ class Bot:
             self.client_chat.start()
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
+        self.dvm.net_live = lambda: self.net is not None and self.net.live()
         # progress.json (format v2, COORDINATION.md) : fil indépendant, données exactes du client, pause et DVM compris.
         self.progress = progress.ProgressWriter(dvm.CDP(), BRIDGE, log)
         self.progress.start()

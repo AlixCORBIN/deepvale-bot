@@ -225,6 +225,7 @@ class Supervisor:
         self.t_resume_try = 0.0
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
+        self.net_live = lambda: False   # lecture des trames du serveur active (branché par bot.py)
         self.act_key, self.t_act, self.t_idle, self.idle_n = None, time.time(), 0.0, 0
         self.net_err, self.t_err = "", 0.0
         self.goal = None                # achat visé (dvm_goal <id>) : matières gardées et préparées, achat automatique
@@ -1177,7 +1178,11 @@ class Supervisor:
         self.count_mined(st, now)
         if len(drops) > self.drops_seen:
             self.drops_seen = len(drops)
-            if now - self.t_reject > 60:      # le même retrait est souvent déjà traité par le réseau (NET_ADJ)
+            if self.net_live():
+                # la trame adj du serveur fait foi (bot.py) ; la page se trompe quand un achat suit la vente (22/12 08:30 :
+                # convoyeur payé à la dernière seconde de la vente, Sacred Circle interdit à tort)
+                self.log(f"baisse du sac vue par la page, sans suite : {drops[-1]}")
+            elif now - self.t_reject > 60:    # le même retrait est souvent déjà traité par le réseau (NET_ADJ)
                 self.server_loss(drops[-1], st.get("phase"), st.get("field"), now)
                 if not self.active or self.status is not st or self.field != st.get("field"):
                     return st
