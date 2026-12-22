@@ -791,3 +791,16 @@ def test_objectifs_a_fabriquer_hors_du_calcul_de_rentabilite():
     call = next(c for c in sent if "questValueAll" in c)
     assert "Obsidian Shelf" in call and "null" not in call
     assert sup.money_hold == {"quest": "BLACK GLASS", "field": "Obsidian Shelf"}
+
+
+def test_couleur_impossible_ici_vient_du_champ_d_avant():
+    # 22/12 08:15 : violet et vert du Charred Grove (quitté 72 s plus tôt) imputés au Sacred Circle, qui ne donne que du blanc
+    sup, _, _ = make([])
+    now = time.time()
+    sup.watch["recent"] = {"Charred Grove": now - 72, "Emerald Terrace": now - 200, "The Sacred Circle": now}
+    sup.last_tol = (now - 72, "Charred Grove")
+    assert sup.loss_field("The Sacred Circle", {"rec": {"purple": 303, "green": 1199}}, now) == "Charred Grove"
+    assert sup.loss_field("The Sacred Circle", {"rec": {"white": 303}}, now) == "The Sacred Circle"
+    # dans l'autre sens : un champ toléré n'excuse pas un champ qui ne l'est pas
+    sup.watch["recent"] = {"Amethyst Isle": now - 90}
+    assert sup.loss_field("Quartz Cavern", {"rec": {"purple": 50}}, now) == "Amethyst Isle"
