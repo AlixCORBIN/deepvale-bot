@@ -110,7 +110,9 @@ modification ; lire, puis noter avec `journal.sh`). Passé 1 h, **tu prends seul
    mesure) ; garder si ça gagne, annuler sinon. Les méthodes qui marchent sont dans les skills du projet
    (`.claude/skills/`, outil Skill) : sers-t'en au lieu de repartir de zéro. Une skill se trompe : note la correction dans
    `chantier/skills_corrections.md` (tu ne peux pas les modifier).
-4. **Écrire avant de finir** : dans `SUIVI.md`, mets à jour la section RELAIS (heure, état, changement en cours et heure de
+   Outils prêts : `py.sh chantier/outils/cherche.py '<motif>' [largeur] [max]` (code du client, lignes énormes : jamais `grep` direct),
+   `temps.py`, `mesure.py`, `suivi_ligne.py "<texte>"` (une ligne au Journal de SUIVI.md). Un appel Bash = une commande, sans `cd`.
+4. **Écrire avant de finir** (l'heure vient de la commande `date`, jamais estimée ; le 22/12 un réveil de 20:02 s'est daté de 20:25) : dans `SUIVI.md`, mets à jour la section RELAIS (heure, état, changement en cours et heure de
    début, prochaines étapes) et ajoute une ligne au Journal ; dans `GOULOT.md`, le classement des gains si un chiffre a
    changé. Ces deux fichiers suffisent au réveil suivant, ou à la session, pour reprendre sans toi. `GOULOT.md` est public :
    ni pseudo d'autre joueur, ni chemin, ni infra.
