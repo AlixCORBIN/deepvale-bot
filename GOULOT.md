@@ -5,6 +5,13 @@ quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres
 
 
 
+## Classement des gains (chantier, mis à jour 2026-12-22 20:09)
+| # | Levier | Gain estimé | Bloqué par | Source |
+|---|---|---|---|---|
+| 1 | Commandes de Flint 14 à 60 (liste lue en jeu) | 103 M de primes pour 73 M de cristaux, vendus en plus ; durée à chiffrer champ par champ | Amethyst Isle interdite (ORDER 14 et 21, 123.000 cristaux) ; Sacred Circle pour ORDER 61 | chantier/rapports/A.md |
+| 2 | Outils à 15 M (sceptre, bloom, scythe) | +8,6 à +13 M/h (modèle prudent) | BLANK ORB (Sacred Circle interdit) | SUIVI.md RELAIS |
+| — | Référence : mode argent Charred Grove | 13,7 M/h mesuré (30 min, 20:03) | — | mesure.py |
+
 ## 2026-12-19 18:25 : quêtes du bambou débloquées (pas un problème de chemin)
 
 - **Symptôme** : BAMBOO WALL (bram, débloque la compétence GIANT) et HIGHLAND MIX (goro) jamais faites ; le
