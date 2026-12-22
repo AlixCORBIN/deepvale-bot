@@ -774,3 +774,20 @@ def test_remise_compare_la_quete_suivante_tout_de_suite(monkeypatch):
     sup.t_replan = time.time()
     sup.turn_in([])
     assert sup.t_replan == 0
+
+
+def test_objectifs_a_fabriquer_hors_du_calcul_de_rentabilite():
+    # 22/12 : BLACK GLASS (3 objectifs à fabriquer ou boire) n'était jamais comparée au mode argent
+    sup, evs, _ = make([])
+    sup.money = True
+    plan = {"field": "Obsidian Shelf", "quest": "BLACK GLASS", "reward": 850000, "unlocks": {},
+            "rest": [{"t": "craft", "field": None, "mat": "edge", "left": 3}, {"t": "mine", "field": "Obsidian Shelf", "left": 960000}]}
+    sent = []
+    def ev(js, **k):
+        sent.append(js)
+        return json.dumps(plan) if "questPlan" in js else json.dumps({"money": 100, "quest": 200}) if "questValueAll" in js else "[]" if "questAll" in js else "0"
+    sup.cdp.eval = ev
+    sup.replan(time.time() + 10_000)
+    call = next(c for c in sent if "questValueAll" in c)
+    assert "Obsidian Shelf" in call and "null" not in call
+    assert sup.money_hold == {"quest": "BLACK GLASS", "field": "Obsidian Shelf"}

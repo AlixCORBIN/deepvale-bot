@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-47"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-48"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1291,9 +1291,11 @@ class Supervisor:
                 quest_h = 0
                 v = {"money": None}
             else:
+                # fabriquer / boire ne se mine pas ; couleur sans champ imposé : au champ choisi (22/12 : BLACK GLASS jamais comparée)
+                todo = [{"field": r.get("field") or f, "left": int(r.get("left") or 0)} for r in rest if r.get("t") not in ("craft", "use", "hatch")]
                 try:
                     v = json.loads(self.cdp.eval(
-                        f"window.DVM.questValueAll({json.dumps([{'field': r['field'], 'left': int(r.get('left') or 0)} for r in rest])}, "
+                        f"window.DVM.questValueAll({json.dumps(todo)}, "
                         f"{int(plan.get('reward') or 0)})") or "null")
                 except Exception:
                     return
