@@ -898,3 +898,28 @@ def test_unban_seulement_sur_message_d_alix():
     json.dump({"Amethyst Isle": 1.0}, open(ban, "w"))
     os.utime(o, (time.time() - 7200,) * 2)                                          # vieux message
     assert sup.command("dvm_unban", ["amethyst"]) == "refusé"
+
+
+def test_interrupteurs_du_chantier():
+    """dvm_set optCd|optFull|optFlameSell|optCad et hot : commandes fixes, valeurs contrôlées."""
+    assert dvm.build("dvm_set", ["optCd", "on"]) == '(window.DVM["optCd"] = true, \'ok\')'
+    assert dvm.build("dvm_set", ["hot", "spectral", "shock", "meteor", "flame"]) == '(window.DVM["hot"] = ["spectral", "shock", "meteor", "flame"], \'ok\')'
+    for bad in (["optCd", "7"], ["hot", "x;alert(1)"], ["optInconnu", "on"]):
+        with pytest.raises(ValueError):
+            dvm.build("dvm_set", bad)
+
+
+def test_lot_de_charms():
+    """dvm_lot : borné, et jamais mémorisé (sinon un rechargement relancerait tout le lot)."""
+    assert dvm.build("dvm_lot", ["1000"]) == "(window.DVM.lot = 1000, 'ok')"
+    for bad in ([], ["30001"], ["-5"], ["1e4"], ["10", "20"]):
+        with pytest.raises(ValueError):
+            dvm.build("dvm_lot", bad)
+    assert "lot" not in dvm.SET_SPEC
+
+
+def test_aller_chercher_une_matiere():
+    assert dvm.build("dvm_fetch", ["pyrite", "80"]).count("window.DVM.fetch = {k: \"pyrite\", n: 80}") == 1
+    for bad in (["pyrite"], ["pyrite", "0"], ["pyrite", "9999"], ["x;y", "5"]):
+        with pytest.raises(ValueError):
+            dvm.build("dvm_fetch", bad)

@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-67"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-68"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -41,6 +41,8 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             "chaseMeteor": ("bool",), "aimLoss": ("float", 0.0, 0.2), "flameW": ("float", 0.0, 20.0),
             "potionHorizon": ("int", 60, 7200), "benchVisit": ("int", 0, 300), "chalStock": ("int", 0, 5),
             "chalCharms": ("bool",), "boosts": ("idents",),
+            # chantier du 22/12 : interrupteurs coupés par défaut (D.optCd…), et les compétences posées
+            "optCd": ("bool",), "optFull": ("bool",), "optFlameSell": ("bool",), "optCad": ("bool",), "hot": ("idents",),
             # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
             "banFields": ("fieldids",)}
 # Règle d'autonomie du 22/12 : 60 % de l'argent par achat, réserve de 10 % (tenue par DVM.canSpend), remboursement < 24 h
@@ -134,6 +136,10 @@ def build(op, args):
         return "JSON.stringify(window.DVM.fields())"
     if op == "dvm_potionplan" and not args:
         return "JSON.stringify(window.DVM.potionPlan())"
+    if op == "dvm_lot" and len(args) == 1 and args[0].isdigit() and int(args[0]) <= 30000:
+        return f"(window.DVM.lot = {int(args[0])}, 'ok')"       # gros lot de charms (non mémorisé : un rechargement l'arrête)
+    if op == "dvm_fetch" and len(args) == 2 and IDENT.match(args[0]) and args[1].isdigit() and 1 <= int(args[1]) <= 2000:
+        return f"(window.__mine.MATS[{J(args[0])}] ? (window.DVM.fetch = {{k: {J(args[0])}, n: {int(args[1])}}}, 'ok') : 'matière inconnue')"
     if op == "dvm_budget" and not args:
         return "JSON.stringify(window.DVM.budget())"
     if op == "dvm_craft" and len(args) == 2 and IDENT.match(args[0]) and args[1].isdigit() and 1 <= int(args[1]) <= 100:
