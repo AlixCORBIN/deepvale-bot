@@ -500,14 +500,15 @@ class Supervisor:
             return
         self.t_watch = now
         w, st = self.watch, (self.status or {}) if self.active else {}
-        if paused:                      # pause voulue : la mesure repart de zéro à la reprise
-            w["samples"] = []
-            w["quests"] = {}
-            return
         try:
             total = float(self.cdp.eval("window.__mine && window.__mine.state ? Math.round(window.__mine.state.coinsAll || 0) : 0") or 0)
         except Exception:
             total = 0
+        if paused:                      # pause voulue : la mesure repart de zéro à la reprise ; le compte rendu de 20 h part quand même
+            w["samples"], w["quests"], w["goal"] = [], {}, None
+            self._daily(w, total, now)
+            self._save_watch()
+            return
         last = w["samples"][-1] if w["samples"] else None
         pred = (st.get("coinsPerS") or 0) * 3600 or (last[2] if last else 0)
         if total > 0:
@@ -518,10 +519,13 @@ class Supervisor:
         self._stall_income(w, now)
         self._stall_quests(w, st, now)
         self._daily(w, total, now)
+        self._save_watch()
+
+    def _save_watch(self):
         try:
             p = os.path.join(self.bridge, "stall_state.json")
             with open(p + ".tmp", "w", encoding="utf-8") as f:
-                json.dump(w, f, ensure_ascii=False)
+                json.dump(self.watch, f, ensure_ascii=False)
             os.replace(p + ".tmp", p)
         except OSError:
             pass

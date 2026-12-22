@@ -635,3 +635,9 @@ def test_blocage_pose_la_pause_avant_toute_boucle(monkeypatch):
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
     tick = src[src.index("    def tick(self):"):]
     assert tick.index("self.dvm.is_blocked()") < tick.index("if self.dvm.active:", tick.index("self.dvm.watchdog"))
+
+
+def test_compte_rendu_part_meme_en_pause():
+    sup, evs, d = make([1_000_000])
+    sup.watchdog(True, time.mktime((2026, 12, 22, 20, 1, 0, 0, 0, -1)))
+    assert [k for k, _ in evs] == ["DAILY_REPORT"] and json.load(open(os.path.join(d, "stall_state.json")))["report"] == "2026-12-22"
