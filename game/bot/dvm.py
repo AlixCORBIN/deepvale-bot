@@ -1434,6 +1434,7 @@ class Supervisor:
             self.log(f"remise de quête : {e}")
             field = field0
         self.quest_wait = None
+        self.t_replan = 0.0             # quête suivante comparée tout de suite (22/12 : BLACK GLASS, sans déblocage, attendait 10 min)
         self.active = False
         try:
             self.go_home()

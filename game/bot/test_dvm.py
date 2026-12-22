@@ -763,3 +763,14 @@ def test_tick_verifie_stop_puis_admin_avant_de_jouer():
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
     tick = src[src.index("    def tick(self):"):]
     assert tick.index("stop_requested()") < tick.index("self.guard_tick()") < tick.index("self.dvm_tick()") < tick.index("self.handle_menus(img)")
+
+
+def test_remise_compare_la_quete_suivante_tout_de_suite(monkeypatch):
+    # 22/12 : BLACK GLASS (ne débloque rien) attendait jusqu'à 10 min après la remise de FOOL'S GOLD
+    sup, _, _ = make([])
+    monkeypatch.setattr(sup, "start", lambda f: None)
+    sup.go_home = lambda: None
+    sup.cdp.eval = lambda js, **k: True if "phase ===" in js else "{}"
+    sup.t_replan = time.time()
+    sup.turn_in([])
+    assert sup.t_replan == 0
