@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-72"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-73"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -137,7 +137,7 @@ def build(op, args):
     if op == "dvm_potionplan" and not args:
         return "JSON.stringify(window.DVM.potionPlan())"
     if op == "dvm_lot" and len(args) == 1 and args[0].isdigit() and int(args[0]) <= 30000:
-        return f"(window.DVM.lot = {int(args[0])}, 'ok')"       # gros lot de charms (non mémorisé : un rechargement l'arrête)
+        return f"(window.DVM.lot = {int(args[0])}, 'ok')"       # gros lot de charms ; ce qui reste est gardé dans dvm_learned.json
     if op == "dvm_fetch" and len(args) == 2 and IDENT.match(args[0]) and args[1].isdigit() and 1 <= int(args[1]) <= 2000:
         return f"(window.__mine.MATS[{J(args[0])}] ? (window.DVM.fetch = {{k: {J(args[0])}, n: {int(args[1])}}}, 'ok') : 'matière inconnue')"
     if op == "dvm_budget" and not args:
@@ -586,7 +586,7 @@ class Supervisor:
         try:
             key = self.cdp.eval("(() => { const M = window.__mine, S = M && M.state, D = window.DVM; if (!S) return ''; const sum = o => "
                                 "Object.values(o || {}).reduce((a, b) => a + (+b || 0), 0); return [Math.round(S.coinsAll || 0), sum(S.rec), "
-                                "sum(S.bag), D && D.crafted || 0].join(); })()")
+                                "sum(S.bag), D && D.crafted || 0, D && D.drawn || 0].join(); })()")
         except Exception:
             key = None
         if self.active and isinstance(key, str) and key and key != self.act_key:
@@ -689,7 +689,12 @@ class Supervisor:
         if total > 0:
             if last and total < last[1]:
                 w["samples"] = []
-            w["samples"].append([round(now), total, round(pred)])
+            # lot de charms en cours : ce temps à la table est voulu, ni le gain ni les quêtes ne sont « figés »
+            draw = st.get("phase") == "base" and (st.get("lot") or 0) > 0
+            if draw:
+                for q in list(w["quests"].values()) + ([w["goal"]] if w.get("goal") else []):
+                    q["t"] = now
+            w["samples"].append([round(now), total, 0 if draw else round(pred)])
             self._history(st, total, pred, now)
         w["samples"] = [x for x in w["samples"] if now - x[0] <= STALL_S + 300]
         self._stall_income(w, now)
@@ -1248,7 +1253,7 @@ class Supervisor:
             json.dump(st, f, ensure_ascii=False)
         os.replace(tmp, os.path.join(self.bridge, "dvm.json"))
         if self.active:
-            key = (st.get("sold"), st.get("trips"), st.get("bag"), st.get("crafted"))
+            key = (st.get("sold"), st.get("trips"), st.get("bag"), st.get("crafted"), st.get("drawn"))   # un lot de charms dure plus de 5 min
             if key != self.prog_key:
                 self.prog_key, self.t_progress = key, now
             elif now - self.t_progress > NO_GAIN_S:
@@ -1547,6 +1552,9 @@ class Supervisor:
         data.setdefault("cds", {}).update({k: v for k, v in (cur.get("cds") or {}).items() if isinstance(v, (int, float))})
         if isinstance(cur.get("fm"), dict):
             data.setdefault("fm", {}).update({k: v for k, v in cur["fm"].items() if k in FIELDS and isinstance(v, dict)})
+        # dépenses de l'heure (limite de 15 %/h) et lot de charms en cours : gardés d'un rechargement à l'autre
+        data["spent"] = [x for x in (cur.get("spent") or []) if isinstance(x, dict)][-200:]
+        data["lot"] = {"n": cur["lot"], "t": time.time()} if isinstance(cur.get("lot"), int) and cur["lot"] > 0 else None
         key = f"{cur['field']}|tool{cur.get('tool')}|bag{cur.get('bagCap')}"
         m = cur.get("m") or {}
         rate = (m.get("mineN") or 0) / max(1.0, m.get("mineT") or 0)
@@ -1576,7 +1584,11 @@ class Supervisor:
         f = (data.get("fields") or {}).get(f"{field}|tool{tool}|bag{cap}") or {}
         mm = {k: float(v) for k, v in (f.get("m") or {}).items()
               if k in ("mineT", "mineN", "over", "overN", "perC") and isinstance(v, (int, float))}
-        payload = {"cds": cds, "fm": data.get("fm") or {}, "field": field, "tool": tool, "bagCap": cap, "m": mm}
+        payload = {"cds": cds, "fm": data.get("fm") or {}, "field": field, "tool": tool, "bagCap": cap, "m": mm,
+                   "spent": data.get("spent") or []}
+        lot = data.get("lot") or {}
+        if isinstance(lot.get("n"), int) and time.time() - float(lot.get("t") or 0) < 6 * 3600:
+            payload["lot"] = lot["n"]
         try:
             r = self.cdp.eval(f"window.DVM.learnedImport({json.dumps(payload)})")
             self.log(f"dvm_learned réinjecté : {str(r)[:160]}")

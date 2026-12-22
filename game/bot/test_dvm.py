@@ -923,3 +923,36 @@ def test_aller_chercher_une_matiere():
     for bad in (["pyrite"], ["pyrite", "0"], ["pyrite", "9999"], ["x;y", "5"]):
         with pytest.raises(ValueError):
             dvm.build("dvm_fetch", bad)
+
+
+def test_lot_et_depenses_gardes_au_rechargement(tmp_path):
+    """Un rechargement garde les dépenses de l'heure (limite 15 %/h) et ce qui reste du lot ; un vieux lot est oublié."""
+    class Page:
+        def __init__(self): self.seen = None
+        def eval(self, js, **k):
+            if "learnedExport" in js:
+                return json.dumps({"field": "Quartz Ring", "tool": 1, "bagCap": 10, "m": {}, "lot": 640, "spent": [{"t": 1, "c": 5000, "k": "charm"}]})
+            if "learnedImport" in js:
+                self.seen = json.loads(js[js.index("(") + 1:js.rindex(")")])
+            return 1
+    sup = dvm.Supervisor.__new__(dvm.Supervisor)
+    sup.cdp, sup.log, sup._learned_path = Page(), lambda *a: None, lambda: str(tmp_path / "l.json")
+    sup.save_learned()
+    sup.load_learned("Quartz Ring")
+    assert sup.cdp.seen["lot"] == 640 and sup.cdp.seen["spent"][0]["c"] == 5000
+    d = json.load(open(tmp_path / "l.json")); d["lot"]["t"] -= 7 * 3600; json.dump(d, open(tmp_path / "l.json", "w"))
+    sup.load_learned("Quartz Ring")
+    assert "lot" not in sup.cdp.seen
+
+
+def test_lot_de_charms_pas_une_alerte():
+    """80 min à la table pour un lot voulu : ni gain faible, ni quête figée ; sans lot, l'alerte part toujours."""
+    q = {"golem": {"title": "THREE IS A CROWD", "st": 1, "p": [80], "goals": [{"t": "use", "mat": "tonicSwift", "n": 333}]}}
+    for lot, n in ((4000, 0), (0, 2)):
+        sup, evs, _ = make([])
+        sup.active = True
+        for i in range(81):
+            sup.status = {"coinsPerS": 200, "questState": q, "phase": "base", "lot": lot}
+            sup.cdp.replies = [1_000_000]
+            sup.watchdog(False, 1_800_000_000.0 + 60 * i)
+        assert len([1 for k, _ in evs if k == "STALLED"]) == n
