@@ -804,3 +804,19 @@ def test_couleur_impossible_ici_vient_du_champ_d_avant():
     # dans l'autre sens : un champ toléré n'excuse pas un champ qui ne l'est pas
     sup.watch["recent"] = {"Amethyst Isle": now - 90}
     assert sup.loss_field("Quartz Cavern", {"rec": {"purple": 50}}, now) == "Amethyst Isle"
+
+
+def test_onglet_fige_relance_le_navigateur(monkeypatch):
+    # 22/12 08:16 : boucle sans fin dans la page, toutes les lectures expiraient, personne ne relançait le navigateur
+    sup, evs, _ = make([])
+    kills = []
+    monkeypatch.setattr(dvm, "kill_browser", lambda: kills.append(1) or 1)
+    def fige(js, **k):
+        raise TimeoutError("Connection timed out")
+    sup.cdp.eval = fige
+    sup.active, sup.field, sup.boot_t = True, "Charred Grove", time.time() - 500
+    sup.poll()
+    assert not kills
+    sup.t_status, sup.no_mine_since = 0, time.time() - dvm.NO_MINE_GRACE_S - 1
+    sup.poll()
+    assert kills == [1] and sup.resume["field"] == "Charred Grove" and not sup.active

@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-50"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-51"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1134,6 +1134,8 @@ class Supervisor:
             self.no_mine_since = self.no_mine_since or now
             if self.active and now - self.no_mine_since > NO_MINE_GRACE_S and now - self.boot_t > 120:
                 self.tab_crash("window.__mine absent (" + r[:60] + ")")
+                if "timed out" in r:        # onglet figé (script sans fin) : il ne se rechargera jamais seul (22/12 08:16)
+                    self.event("BROWSER_RESTART", why="onglet figé", killed=kill_browser())
             return None
         self.no_mine_since = None
         if r == "NODVM":
