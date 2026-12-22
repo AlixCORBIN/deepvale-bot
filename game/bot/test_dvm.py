@@ -844,3 +844,12 @@ def test_quete_dans_un_champ_trop_pauvre_laisse_le_mode_argent():
         sup.cdp.eval = lambda js, **k: json.dumps(plan) if "questPlan" in js else "[]"
         sup.replan(time.time() + 10_000)
         assert bool(sup.money_hold) is held
+
+
+def test_les_tests_ne_coupent_jamais_le_vrai_navigateur(monkeypatch):
+    # 22/12 10:47 : mémoire du conteneur au-dessus du seuil pendant les tests, navigateur du jeu arrêté
+    tues = []
+    monkeypatch.setattr(dvm.os, "kill", lambda *a: tues.append(a))
+    monkeypatch.setattr(dvm.os, "listdir", lambda p: ["4242"])
+    assert dvm.kill_browser() == 0 and not tues
+    assert not os.path.exists(os.path.join(dvm.CGROUP, "memory.current"))

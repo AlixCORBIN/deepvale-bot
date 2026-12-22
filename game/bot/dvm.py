@@ -172,9 +172,14 @@ class CDP:
         return res.get("result", {}).get("value")
 
 
+CGROUP = "/sys/fs/cgroup"
+
+
 def kill_browser():
     """Arrête proprement le processus principal de Chromium (SIGTERM) ; session.sh le relance (keep) avec le même
     profil. Rien d'autre n'est touché."""
+    if os.environ.get("PYTEST_CURRENT_TEST"):      # 22/12 10:47 : des tests lancés dans le conteneur du jeu ont coupé le vrai navigateur
+        return 0
     n = 0
     for pid in os.listdir("/proc"):
         if not pid.isdigit():
@@ -827,8 +832,8 @@ class Supervisor:
             return
         self.t_mem = now
         try:
-            cur = int(open("/sys/fs/cgroup/memory.current").read())
-            mx = open("/sys/fs/cgroup/memory.max").read().strip()
+            cur = int(open(os.path.join(CGROUP, "memory.current")).read())
+            mx = open(os.path.join(CGROUP, "memory.max")).read().strip()
             mx = int(mx) if mx.isdigit() else 0
         except (OSError, ValueError):
             return
