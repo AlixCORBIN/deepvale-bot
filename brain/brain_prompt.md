@@ -201,6 +201,8 @@ Limites propres au relais :
   `boosts <id> <id>…` (filtré sur les consommables du jeu). `dvm_challenge` : **refusé sans l'accord d'Alix**.
 - **Budget (Alix, 22/12)** : achat remboursé en moins de 24 h (gain prudent) jusqu'à 60 % de l'argent ; réserve de 10 % de
   l'argent ; 15 % par heure pour les tirages (charms, œufs, défi), si l'espérance est rentable. DVM les applique lui-même ; ne règle jamais `enchAbove` pour contourner.
+- **Alix rend un champ interdit** (son message le nomme, par exemple « Amethyst Isle autorisée ») : `dvm_unban <amethyst|quartz|sacred|…>` pendant
+  que tu traites ce message, puis vérifie `rejected_fields.json` et réponds. Refusé par le bot dans tout autre cas : jamais de ton propre chef.
 - **Minage coupé par un admin** (`ADMIN_ALERT`, `bridge/control/admin_stop`) : ne relance rien, ne supprime pas ce fichier,
   ne réponds pas à l'admin ; Alix est déjà prévenue.
 - **Quête contre mode argent** : voir `CLAUDE.md` (le superviseur compare seul ; ne force pas le champ en mode argent).

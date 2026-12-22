@@ -879,3 +879,22 @@ def test_remise_puis_quete_dans_un_champ_pauvre_pas_de_detour(monkeypatch):
         monkeypatch.setattr(sup, "start", parti.append)
         sup.turn_in(["bram"])
         assert parti == [champ] and bool(sup.money_hold) is (not slow)
+
+
+def test_unban_seulement_sur_message_d_alix():
+    sup, evs, d = make([])
+    ban = os.path.join(d, "rejected_fields.json")
+    json.dump({"Amethyst Isle": 1.0, "The Sacred Circle": 2.0}, open(ban, "w"))
+    assert sup.command("dvm_unban", ["amethyst"]) == "refusé"                       # le brain seul
+    os.makedirs(os.path.join(d, "control"), exist_ok=True)
+    o = os.path.join(d, "control", "operator_override")
+    json.dump({"order": "continue comme ça"}, open(o, "w"))
+    assert sup.command("dvm_unban", ["amethyst"]) == "refusé"                       # un message d'Alix qui parle d'autre chose
+    json.dump({"order": "Amethyst Isle autorisée"}, open(o, "w"))
+    assert sup.command("dvm_unban", ["sacred"]) == "refusé"
+    assert sup.command("dvm_unban", ["amethyst"]) == "ok"
+    assert list(json.load(open(ban))) == ["The Sacred Circle"] and "Amethyst Isle" not in sup.banned()
+    assert [k for k, _ in evs].count("FIELD_UNBANNED") == 1
+    json.dump({"Amethyst Isle": 1.0}, open(ban, "w"))
+    os.utime(o, (time.time() - 7200,) * 2)                                          # vieux message
+    assert sup.command("dvm_unban", ["amethyst"]) == "refusé"

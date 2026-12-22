@@ -342,6 +342,31 @@ class Supervisor:
         self._save()
         self.event("DVM_START", field=field)
 
+    def unban(self, fid):
+        """Rend un champ interdit après un retrait. Seule Alix le décide : accepté pendant le traitement d'un de ses messages
+        (operator_override, posé par le watcher du brain) et si ce message nomme le champ."""
+        name, rej = FIELD_IDS[fid], self.rejected()
+        try:
+            p = os.path.join(self.bridge, "control", "operator_override")
+            order = str(json.load(open(p, encoding="utf-8")).get("order") or "").lower() if time.time() - os.path.getmtime(p) < 3600 else ""
+        except (OSError, ValueError, AttributeError):
+            order = ""
+        key = name.lower().replace("the ", "")
+        if key not in order:
+            self.event("DVM_CMD", op="dvm_unban", result=f"refusé : aucun message d'Alix en cours ne nomme {name}")
+            return "refusé"
+        if name in rej:
+            rej.pop(name)
+            p = os.path.join(self.bridge, "rejected_fields.json")
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(rej, f)
+            os.replace(p + ".tmp", p)
+            self.sync_banned(force=True)
+            self.t_replan = 0
+        self.event("FIELD_UNBANNED", field=name)
+        self.notify(f"{name} est de nouveau permis, d'après ton message. Un nouveau retrait l'interdirait encore.")
+        return "ok"
+
     def sync_banned(self, force=False, now=None):
         """Liste noire de la page = champs interdits + champs mis à l'écart (la fin d'une mise à l'écart y rend le champ)."""
         now, no = now or time.time(), self.banned()
@@ -1112,6 +1137,8 @@ class Supervisor:
             r = self.cdp.eval(f"(window.DVM.goal = {json.dumps(self.goal)}, window.DVM._plan = null, 'ok')")
             self.event("DVM_CMD", op=op, result=f"achat visé : {self.goal}")
             return r
+        if op == "dvm_unban" and len(args) == 1 and args[0] in FIELD_IDS:
+            return self.unban(args[0])
         if op == "dvm_buy" and len(args) == 1:
             return self.buy(args[0])
         if op == "dvm_scout" and len(args) == 1:
