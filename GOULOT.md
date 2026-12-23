@@ -15,6 +15,7 @@ Gains simulés puis corrigés par trois critiques indépendantes, **non mesurés
 | 4 | P5 : convoyeurs et compagnons | 42 : +0,35 à +0,7 ; 43 à 45 après les charms : +2 à +4 | 10,5 à 67 M | 44 et 45 dépassent 72 h avant les charms |
 | 5 | P3 : temps morts (vraie recharge, sac plein, FLAME à la vente) | +0,4 à +1,4 ensemble | 0 | prêt, un interrupteur chacun |
 | 6 | P2 : cadence réelle et bonus par source dans le choix des charms | +3 à +4 simulés avec les totems du plan dans le calcul | 0 | allumé à 00:49, à mesurer |
+| 9 | Choix du champ : DVM juge les champs avec les charms du champ actuel et reste au Charred Grove | environ +2 quand il y est coincé (15 -> 17,9 mesurés), à mesurer | 0 | corrigé dans ac-77 (`optChamp`), à essayer |
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
