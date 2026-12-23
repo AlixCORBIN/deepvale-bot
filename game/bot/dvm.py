@@ -723,8 +723,6 @@ class Supervisor:
                 day["quests"].append([kw.get("quest"), kw.get("reward") or 0])
             elif kind == "BUY_OK":
                 day["buys"].append(str(kw.get("name") or kw.get("id")))
-            elif kind == "SPEND_ROUTINE":
-                day["buys"] += [x for x in kw.get("bought") or [] if x.startswith("sellLv")]
         self._event(kind, **kw)
 
     def notify(self, text):
@@ -742,7 +740,7 @@ class Supervisor:
             self.log(f"message non déposé : {e}")
 
     def _load_watch(self):
-        base = {"samples": [], "clk": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
+        base = {"sellLv": 0, "samples": [], "clk": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
         try:
             d = json.load(open(os.path.join(self.bridge, "stall_state.json"), encoding="utf-8"))
             base.update({k: v for k, v in d.items() if k in base and isinstance(v, type(base[k]) if base[k] is not None else object)})
@@ -771,6 +769,11 @@ class Supervisor:
             self._daily(w, total, now)
             self._save_watch()
             return
+        lv = st.get("sellLv")                          # convoyeur acheté, quel que soit le chemin (routine, commande, à la main)
+        if isinstance(lv, int) and lv > 0:
+            if w["sellLv"] and lv > w["sellLv"]:
+                w["day"]["buys"].append(f"convoyeur {lv}")
+            w["sellLv"] = lv
         last = w["samples"][-1] if w["samples"] else None
         pred = (st.get("coinsPerS") or 0) * 3600 or (last[2] if last else 0)
         if total > 0:
@@ -853,6 +856,8 @@ class Supervisor:
     def _stall_income(self, w, now):
         S = w["samples"]
         if len(S) < 10 or now - S[0][0] < STALL_S - 60:
+            return
+        if sum(not x[2] for x in S) > .3 * len(S):      # surtout à la table (lot voulu) : un tour isolé par séance ne vaut pas le régime établi (23/12 20:40)
             return
         real = (S[-1][1] - S[0][1]) / max(1, S[-1][0] - S[0][0]) * 3600
         pred = sum(x[2] for x in S) / len(S)

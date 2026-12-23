@@ -1081,6 +1081,20 @@ def test_lot_de_charms_pas_une_alerte():
         assert len([1 for k, _ in evs if k == "STALLED"]) == n
 
 
+def test_seances_de_tirage_entrecoupees_de_tours_pas_une_alerte():
+    # 23/12 20:40 : 10 min à la table, un tour isolé, et ainsi de suite : 1,5 M/h contre 2,9 « prévus », fausse alerte
+    sup, evs, _ = make([])
+    sup.active, total = True, 1_000_000
+    for i in range(121):
+        jeu = i % 12 >= 10
+        total += 100_000 if jeu else 0
+        sup.status = {"coinsPerS": 9000, "phase": "farm" if jeu else "base", "lot": 9000, "sellLv": 43 if i < 50 else 44}
+        sup.cdp.replies = [total]
+        sup.watchdog(False, 1_800_000_000.0 + 60 * i)
+    assert not [1 for k, _ in evs if k == "STALLED"]
+    assert sup.watch["day"]["buys"] == ["convoyeur 44"]
+
+
 def test_lot_de_charms_enregistre_chaque_minute_et_a_la_fin(monkeypatch):
     # 23/12 17:37 : rechargement juste après un lot, compteur vieux de 10 min relu (469 au lieu de 22.500)
     n = []
