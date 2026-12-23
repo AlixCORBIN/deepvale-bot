@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-77"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-78"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1554,6 +1554,7 @@ class Supervisor:
             data.setdefault("fm", {}).update({k: v for k, v in cur["fm"].items() if k in FIELDS and isinstance(v, dict)})
         # dépenses de l'heure (limite de 15 %/h) et lot de charms en cours : gardés d'un rechargement à l'autre
         data["spent"] = [x for x in (cur.get("spent") or []) if isinstance(x, dict)][-200:]
+        data["upTo"] = {"n": cur["upTo"], "t": time.time()} if isinstance(cur.get("upTo"), int) and cur["upTo"] > 0 else None   # convoyeur commandé
         data["lot"] = {"n": cur["lot"], "t": time.time()} if isinstance(cur.get("lot"), int) and cur["lot"] > 0 else None
         key = f"{cur['field']}|tool{cur.get('tool')}|bag{cur.get('bagCap')}"
         m = cur.get("m") or {}
@@ -1589,6 +1590,9 @@ class Supervisor:
         lot = data.get("lot") or {}
         if isinstance(lot.get("n"), int) and time.time() - float(lot.get("t") or 0) < 6 * 3600:
             payload["lot"] = lot["n"]
+        up = data.get("upTo") or {}
+        if up.get("n") and time.time() - up.get("t", 0) < 6 * 3600:
+            payload["upTo"] = up["n"]
         try:
             r = self.cdp.eval(f"window.DVM.learnedImport({json.dumps(payload)})")
             self.log(f"dvm_learned réinjecté : {str(r)[:160]}")

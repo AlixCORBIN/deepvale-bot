@@ -933,7 +933,7 @@ def test_lot_et_depenses_gardes_au_rechargement(tmp_path):
         def __init__(self): self.seen = None
         def eval(self, js, **k):
             if "learnedExport" in js:
-                return json.dumps({"field": "Quartz Ring", "tool": 1, "bagCap": 10, "m": {}, "lot": 640, "spent": [{"t": 1, "c": 5000, "k": "charm"}]})
+                return json.dumps({"field": "Quartz Ring", "tool": 1, "bagCap": 10, "m": {}, "lot": 640, "upTo": 42, "spent": [{"t": 1, "c": 5000, "k": "charm"}]})
             if "learnedImport" in js:
                 self.seen = json.loads(js[js.index("(") + 1:js.rindex(")")])
             return 1
@@ -941,10 +941,10 @@ def test_lot_et_depenses_gardes_au_rechargement(tmp_path):
     sup.cdp, sup.log, sup._learned_path = Page(), lambda *a: None, lambda: str(tmp_path / "l.json")
     sup.save_learned()
     sup.load_learned("Quartz Ring")
-    assert sup.cdp.seen["lot"] == 640 and sup.cdp.seen["spent"][0]["c"] == 5000
+    assert sup.cdp.seen["upTo"] == 42 and sup.cdp.seen["lot"] == 640 and sup.cdp.seen["spent"][0]["c"] == 5000
     d = json.load(open(tmp_path / "l.json")); d["lot"]["t"] -= 7 * 3600; json.dump(d, open(tmp_path / "l.json", "w"))
     sup.load_learned("Quartz Ring")
-    assert "lot" not in sup.cdp.seen
+    assert "lot" not in sup.cdp.seen and sup.cdp.seen["upTo"] == 42
 
 
 def test_lot_de_charms_pas_une_alerte():
