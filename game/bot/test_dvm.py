@@ -771,6 +771,10 @@ def test_coupure_admin_bloque_toute_relance():
     assert not sup.idle_check(now=time.time() + 5000)
     sup.admin_stop("encore")
     assert len(_messages(d)) == 1
+    t = time.time()
+    sup.resume_refused(now=t)                            # « reprendre » dans l'interface : expliqué une fois, la coupure tient
+    sup.resume_refused(now=t + 20)
+    assert len(_messages(d)) == 2 and sup.admin_stopped() and [k for k, _ in evs].count("RESUME_REFUSED") == 1
 
 
 def test_inactivite_de_10_min_demande_une_relance():

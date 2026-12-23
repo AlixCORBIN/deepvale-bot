@@ -578,6 +578,20 @@ class Supervisor:
         self.event("ADMIN_ALERT", why=why)
         self.notify(f"MINAGE COUPÉ : {why}. Rien ne repart sans toi (retirer bridge/control/admin_stop, ou me le dire).")
 
+    def resume_refused(self, now=None):
+        """« resume » reçu pendant une coupure admin : rien ne repart, Alix est prévenue de la marche à suivre (une fois par 10 min)."""
+        now = now or time.time()
+        if now - getattr(self, "_refus_t", 0) < 600:
+            return
+        self._refus_t = now
+        try:
+            why = json.load(open(self.admin_path(), encoding="utf-8")).get("why") or "raison inconnue"
+        except (OSError, ValueError, AttributeError):
+            why = "raison inconnue"
+        self.event("RESUME_REFUSED", why=why)
+        self.notify(f"Reprise refusée : le minage est coupé par la règle admin ({why}). Le bouton « reprendre » ne lève pas cette coupure. "
+                    "Pour relancer : écris « reprends le minage », ou supprime bridge/control/admin_stop.")
+
     def idle_check(self, stopped=False, now=None):
         """Rien miné, vendu ni fabriqué PAR DVM depuis 10 min, sans STOP ni coupure admin : True = relancer (voir relaunch)."""
         now = now or time.time()
@@ -651,7 +665,9 @@ class Supervisor:
         try:
             d = os.path.join(self.bridge, "outbox")
             os.makedirs(d, exist_ok=True)
-            p = os.path.join(d, time.strftime("%Y%m%dT%H%M%S") + f"-bot{int(time.time() * 1000) % 1000:03d}.json")
+            t, n = time.strftime("%Y%m%dT%H%M%S"), int(time.time() * 1000) % 1000
+            while os.path.exists(p := os.path.join(d, f"{t}-bot{n:03d}.json")):      # deux messages dans la même milliseconde : le second effaçait le premier
+                n += 1
             with open(p + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": text}, f, ensure_ascii=False)
             os.replace(p + ".tmp", p)
