@@ -18,6 +18,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | 6 | P2 : cadence réelle et bonus par source dans le choix des charms | +3 à +4 simulés avec les totems du plan dans le calcul | 0 | allumé à 00:49, à mesurer |
 | 9 | Choix du champ : DVM jugeait les champs avec les charms du champ actuel et restait au Charred Grove | **mesuré avec la ligne 10 : 25,6 ± 2,7 contre 19,5 ± 1,1** | 0 | allumé à 05:44 (`optChamp`), gardé |
 | 10 | Potions et totems jugés impossibles quand un champ interdit était la seule source d'une matière, malgré le stock | jusqu'à +5 simulés (23,0 -> 28,0) sans compter les potions violettes | 0 | corrigé à 05:44 (ac-79), mesuré avec la ligne 9 |
+| 11 | Le jeu tournait au ralenti (13 images/s, horloge à 0,66-0,70 au champ) : textes relus depuis la carte graphique à chaque image | horloge au champ 0,84 après, soit environ +20 % de vitesse ; gain en cours de mesure | 0 | corrigé à 07:45 |
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
