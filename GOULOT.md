@@ -11,7 +11,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | # | Levier | Gain retenu (M/h) | Coût | État |
 |---|---|---|---|---|
 | 1 | Défi de Pip refait : sac 219.850 -> 298.900 | **mesuré : 15,3 (± 1,3) contre 13,0 à 13,7 avant** | 1.000 pièces | fait, gardé |
-| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | 5.568 tirés, conformes aux probabilités ; table 5 prête ; 2.500 d'abord, puis 22.500 seulement si ça colle |
+| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | 5.568 tirés, conformes aux probabilités ; table 5 : pilote de 2.500 conforme (p = 0,95), 22.500 en cours depuis 17:39 par séances de 10 min |
 | 3 | P1 : SPECTRAL à la place de SLASH | **mesuré : +2,6 (15,3 -> 17,9)** | 0 | fait, gardé |
 | 4 | P5 : convoyeurs et compagnons | 42 : +0,35 à +0,7 ; 43 à 45 après les charms : +2 à +4 | 10,5 à 67 M | 43 acheté à 07:10, 44 à 10:48 (49 h) ; 45 et plus : après les charms (92 h aujourd'hui) |
 | 5 | P3 : temps morts (vraie recharge, sac plein, FLAME à la vente) | +0,4 à +1,4 ensemble | 0 | `optSec` gardé : −1,17 ± 0,53 s hors champ par tour ; vraie recharge : aucun effet, coupée ; sac plein et FLAME à la vente : essai n°2 depuis 10:45 |
