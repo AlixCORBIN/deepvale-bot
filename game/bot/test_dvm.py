@@ -604,6 +604,24 @@ def test_historique_du_gain_une_ligne_par_minute():
     assert len(lines) == 9001 and json.loads(lines[-1])["t"] == 1_800_001_000
 
 
+def test_jeu_au_ralenti_alerte_apres_1h():
+    def joue(vitesse, page_neuve=None):
+        sup, evs, _ = make([])
+        for i in range(62):
+            t = 60.0 * i
+            gt = 500 + t * vitesse if i != page_neuve else 3
+            sup.cdp.eval = lambda expr, r=(1_000_000 + 9000 * i, f"{gt} {1000 + t} 14.2"), **k: r[1] if expr == dvm.CLOCK_JS else r[0]
+            sup.watchdog(False, 1_800_000_000.0 + t)
+        return sup, [kw for k, kw in evs if k == "STALLED" and kw["what"] == "clock"]
+    sup, st = joue(.5)
+    assert len(st) == 1 and st[0]["speed"] == .5 and sup.watch["clk"][-1][1] == .5
+    assert joue(.75)[1] == [] and joue(.75, page_neuve=30)[1] == []
+    row = json.loads(open(os.path.join(sup.bridge, "gain_hist.jsonl"), encoding="utf-8").readlines()[-1])
+    assert row["clk"] == .5 and row["fps"] == 14
+    sup.cdp.eval = lambda *a, **k: ""                       # page pas prête : aucune mesure, aucune erreur
+    assert sup._clock() is None
+
+
 def test_stalled_pas_avant_1h_ni_en_pause():
     sup, evs, _ = make([])
     _veille(sup, 50, 0, 200)

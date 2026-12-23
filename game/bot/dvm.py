@@ -52,6 +52,7 @@ PAYBACK_H = 24
 SELL_LV_MAX = 60          # garde-fou de saisie ; le budget (DVM.canSpend) et le remboursement décident
 PAYBACK_RAW_S = int(PAYBACK_H * 3600 * 0.6)
 STALL_S, STALL_RATIO, STALL_AGAIN_S = 3600, 0.60, 7200      # alerte STALLED : 1 h, 60 % de la prévision
+SLOW_CLOCK = 0.60      # vitesse du jeu (temps du jeu / temps réel) : sous 20 images/s le jeu perd du temps ; 0,70 à 0,80 le 23/12, 0,66 avant le correctif du navigateur
 # RETRAITS DU SERVEUR (Alix, 22/12, accord du dev) : bug connu au volcan, au Quartz Cavern et au Prism Plateau. Journalisés
 # (bridge/losses.jsonl), pas bloquants ; plus de 5 % du gain sur 1 h : champ laissé 1 h. Autre champ : lui seul est interdit.
 TOLERATED = ("Obsidian Shelf", "Charred Grove", "Pyrite Steps", "Quartz Cavern", "Prism Plateau")
@@ -149,6 +150,9 @@ def build(op, args):
     if op == "dvm_optimize" and len(args) == 1 and IDENT.match(args[0]):
         return f"JSON.stringify(window.DVM.optimize({J(args[0])}))"
     raise ValueError("commande dvm refusée")
+
+
+CLOCK_JS = "(() => { const M = window.__mine; return M && M.gameTime ? [M.gameTime(), performance.now() / 1000, M.FPS ? M.FPS.val : 0].join(' ') : ''; })()"
 
 
 class CDP:
@@ -655,7 +659,7 @@ class Supervisor:
             self.log(f"message non déposé : {e}")
 
     def _load_watch(self):
-        base = {"samples": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
+        base = {"samples": [], "clk": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
         try:
             d = json.load(open(os.path.join(self.bridge, "stall_state.json"), encoding="utf-8"))
             base.update({k: v for k, v in d.items() if k in base and isinstance(v, type(base[k]) if base[k] is not None else object)})
@@ -695,14 +699,39 @@ class Supervisor:
                 for q in list(w["quests"].values()) + ([w["goal"]] if w.get("goal") else []):
                     q["t"] = now
             w["samples"].append([round(now), total, 0 if draw else round(pred)])
-            self._history(st, total, pred, now)
+            clk = self._clock()
+            if clk and 0 < clk[0] < 1.5:
+                w["clk"].append([round(now), clk[0]])
+            self._history(st, total, pred, now, clk)
+        w["clk"] = [x for x in w["clk"] if now - x[0] <= STALL_S]
         w["samples"] = [x for x in w["samples"] if now - x[0] <= STALL_S + 300]
         self._stall_income(w, now)
+        self._stall_clock(w, now)
         self._stall_quests(w, st, now)
         self._daily(w, total, now)
         self._save_watch()
 
-    def _history(self, st, total, pred, now):
+    def _clock(self):
+        """(vitesse du jeu depuis la dernière mesure, images/s), lecture seule ; None si la page a changé ou ne répond pas."""
+        try:
+            gt, t, fps = map(float, str(self.cdp.eval(CLOCK_JS)).split())
+        except (ValueError, TypeError, OSError, RuntimeError):
+            self._clk = None
+            return None
+        old, self._clk = getattr(self, "_clk", None), (gt, t)
+        if not old or t - old[1] < 20 or gt < old[0]:
+            return None
+        return round((gt - old[0]) / (t - old[1]), 3), round(fps)
+
+    def _stall_clock(self, w, now):
+        S = w["clk"]
+        if len(S) < 30:
+            return
+        v = sum(x[1] for x in S) / len(S)
+        if v < SLOW_CLOCK:
+            self._alert(w, "clock", now, f"le jeu tourne au ralenti : {round(100 * v)} % de sa vitesse depuis 1 h (page trop lente : chantier/outils/profil.py).", speed=round(v, 2))
+
+    def _history(self, st, total, pred, now, clk=None):
         """Une ligne par minute dans gain_hist.jsonl (environ 12 jours gardés) : sert aux mesures avant/après et au simulateur."""
         try:
             p = os.path.join(self.bridge, "gain_hist.jsonl")
@@ -715,6 +744,8 @@ class Supervisor:
             row = {"t": round(now), "ca": round(total), "pred": round(pred), "c": st.get("coins"), "f": st.get("field"), "ph": st.get("phase"),
                    "v": st.get("version"), "mode": st.get("mode"), "bf": sorted((st.get("buffs") or {}).keys()),
                    "tot": sum(b.get("n") or 0 for b in st.get("boost") or [] if b.get("id") == "totem" and (b.get("left") or 0) > 0)}
+            if clk:
+                row["clk"], row["fps"] = clk
             with open(p, "a", encoding="utf-8") as f:
                 f.write(json.dumps(row, ensure_ascii=False, separators=(",", ":")) + "\n")
         except (OSError, ValueError, AttributeError, TypeError) as e:
