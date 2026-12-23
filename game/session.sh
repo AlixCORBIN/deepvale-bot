@@ -52,6 +52,8 @@ start_chrome() {
   # --remote-debugging-port : CDP sur 127.0.0.1 seulement (défaut de Chromium), dans le conteneur, non publié.
   # Le bot s'en sert en lecture seule (trames websocket reçues, game/bot/netwatch.py) ; règle : on lit, on ne
   # modifie pas.
+  # --disable-accelerated-2d-canvas : le jeu relit chaque petit texte (getImageData) ; depuis la carte graphique, cela prenait 27 % de chaque
+  # image et le jeu tournait au ralenti (13 images/s). Dessins 2D en mémoire : 36 ms -> 2 ms par image au banc d'essai. La 3D reste sur la carte.
   # --no-sandbox : le bac à sable de Chromium exige des espaces de noms que le seccomp Docker refuse.
   # Le conteneur compense : utilisateur non root, aucune capacité, no-new-privileges, racine en lecture seule.
   "$CHROME" \
@@ -62,6 +64,7 @@ start_chrome() {
     --password-store=basic --disable-features=Translate,MediaRouter \
     --hide-crash-restore-bubble --disable-infobars --lang=fr-FR \
     --remote-debugging-port="${CDP_PORT:-9222}" \
+    --disable-accelerated-2d-canvas \
     ${CHROME_GL_FLAGS:---use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist} \
     "$URL"
 }
