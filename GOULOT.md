@@ -11,7 +11,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | # | Levier | Gain retenu (M/h) | Coût | État |
 |---|---|---|---|---|
 | 1 | Défi de Pip refait : sac 219.850 -> 298.900 | **mesuré : 15,3 (± 1,3) contre 13,0 à 13,7 avant** | 1.000 pièces | fait, gardé |
-| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | 5.568 tirés, conformes aux probabilités ; table 5 : pilote de 2.500 conforme (p = 0,95), 25.000 finis à 20:54 (p = 0,67) ; pilote de 3.000 à 22:46 (p = 0,35), 27.000 en cours |
+| 2 | P4 : charms par gros lots, table d'enchantement 5 | +5 à +9 pour 10.000 ; +10 à +18 pour 30.000 | 10 à 30 M, 1,4 à 4,2 h de table | 5.568 tirés, conformes aux probabilités ; table 5 : pilote de 2.500 conforme (p = 0,95), 25.000 finis à 20:54 (p = 0,67) ; pilote de 3.000 à 22:46 (p = 0,35), 27.000 en cours, réévalués à 23:05 : +25 % simulés (6 essais, +19 à +32 %), 25 à 30 h prudent |
 | 3 | P1 : SPECTRAL à la place de SLASH | **mesuré : +2,6 (15,3 -> 17,9)** | 0 | fait, gardé |
 | 4 | P5 : convoyeurs et compagnons | 42 : +0,35 à +0,7 ; 43 à 45 après les charms : +2 à +4 | 10,5 à 67 M | 43 acheté à 07:10, 44 à 10:48 (49 h) ; **45 et 46 à 22:16** : 56,2 M, +2,1 ± 0,5 simulés, 45 h prudent. La vente réelle suit le débit annoncé (sac de 375.000 : 7,8 s au niveau 42, 5,9 au 43, 4,5 ± 0,1 au 44) ; 47 : environ 74 h, non |
 | 5 | P3 : temps morts (vraie recharge, sac plein, FLAME à la vente) | +0,4 à +1,4 ensemble | 0 | `optSec` gardé : −1,17 ± 0,53 s hors champ par tour ; vraie recharge : aucun effet, coupée ; FLAME à la vente : aucun effet, coupée ; départ à sac plein : −0,44 ± 0,46 s d'attente par tour, gardé |
@@ -30,7 +30,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
-Ce qui ne sert à rien : bonus de cadence, changer de place dans le champ, sac ou case d'outil en plus (faible), GRAND WORKSHOP (−2,4 à −5,4 M nets).
+Ce qui ne sert à rien : les coffres cachés (3 à 5 matières chacun, 9 sables en tout pour 444 demandés), bonus de cadence, changer de place dans le champ, sac ou case d'outil en plus (faible), GRAND WORKSHOP (−2,4 à −5,4 M nets).
 
 ## 2026-12-19 18:25 : quêtes du bambou débloquées (pas un problème de chemin)
 
