@@ -222,7 +222,7 @@ class Supervisor:
         self.no_mine_since = None
         self.reinjected_t = 0
         self.shop_seen = {}
-        self.t_learned = time.time()
+        self.t_learned, self.lot_on = time.time(), False
         self.quest_wait, self.quest_retry = None, {}
         self.settings = {}
         self.t_replan, self.manual_field_until = 0.0, 0.0
@@ -1393,7 +1393,9 @@ class Supervisor:
                 self.fail("aucun gain depuis 5 min")
             elif not st.get("on"):
                 self.fail("DVM s'est arrêté seul : " + " | ".join(st.get("log", [])[-2:])[:200])
-        if now - self.t_learned > 600:
+        lot = bool(st.get("lot"))                # lot de charms en cours : compteur et dépenses gardés à la minute près
+        if now - self.t_learned > (60 if lot else 600) or lot != self.lot_on:
+            self.lot_on = lot
             self.save_learned()
         self.shop_check(st)
         if self.active:

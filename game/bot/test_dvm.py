@@ -1079,3 +1079,25 @@ def test_lot_de_charms_pas_une_alerte():
             sup.cdp.replies = [1_000_000]
             sup.watchdog(False, 1_800_000_000.0 + 60 * i)
         assert len([1 for k, _ in evs if k == "STALLED"]) == n
+
+
+def test_lot_de_charms_enregistre_chaque_minute_et_a_la_fin(monkeypatch):
+    # 23/12 17:37 : rechargement juste après un lot, compteur vieux de 10 min relu (469 au lieu de 22.500)
+    n = []
+    sup, _, _ = make([])
+    monkeypatch.setattr(sup, "save_learned", lambda: (n.append(1), setattr(sup, "t_learned", time.time())))
+    for f in ("shop_check", "quest_check"):
+        monkeypatch.setattr(sup, f, lambda *a: None)
+    sup.active, sup.t_replan = True, time.time()
+    def passe(lot, age):
+        sup.cdp.eval = lambda js, **k: status(lot=lot) if "status" in js else "[]"
+        sup.t_status, sup.t_learned = 0, time.time() - age
+        sup.poll()
+        return len(n)
+    assert passe(0, 100) == 0
+    assert passe(2500, 5) == 1                               # le lot commence
+    assert passe(2400, 30) == 1 and passe(2300, 70) == 2     # puis chaque minute
+    assert passe(0, 5) == 3                                  # et dès qu'il est fini
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
+    r = src[src.index('elif op == "reload"'):]
+    assert r.index("save_learned()") < r.index("sys.exit(0)")

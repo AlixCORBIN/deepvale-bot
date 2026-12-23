@@ -713,6 +713,8 @@ class Bot:
                 self.dvm.ask_resume("reprendre")   # sans ça, l'ancienne boucle repart et gêne DVM (23/12 17:14)
             elif op == "reload" and not a:
                 log("reload : redémarrage du processus du bot")
+                if self.dvm.active:
+                    self.dvm.save_learned()        # sinon le compteur du lot et les dépenses repartent d'une copie de 10 min (23/12)
                 sys.exit(0)
             elif op == "state" and len(a) == 1 and a[0] in ("IDLE", "GO_FIELD", "MINE", "GO_SELL", "SELL"):
                 self.unpause()
