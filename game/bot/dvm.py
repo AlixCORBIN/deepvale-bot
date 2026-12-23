@@ -23,7 +23,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-96"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-97"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -239,6 +239,7 @@ class Supervisor:
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
         self.want = JS_VERSION          # version attendue dans la page
+        self.sale_t = []
         self.t_resume_try, self.lot_on = 0.0, False
         self.admin_seen, self.t_mine, self.mine = {}, 0.0, None
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
@@ -1204,7 +1205,11 @@ class Supervisor:
         tail = (self.status or {}).get("log", [])[-5:]
         stall = "chemin" in why or "aucun gain" in why      # trajet bloqué ou cases inaccessibles (Obsidian Shelf, 16:29)
         cur = self.cdp_field() or self.field
-        if stall and time.time() - self.retry_t > 600 and self.field:
+        # chemin perdu en rentrant vendre : le champ n'y est pour rien, on repart de la Homestead (4 fois par 10 min au plus) sans l'écarter (23/12 22:06)
+        vente = "station de vente" in why
+        if vente:
+            self.sale_t = [t for t in self.sale_t if time.time() - t < 600] + [time.time()]
+        if stall and self.field and (len(self.sale_t) <= 4 if vente else time.time() - self.retry_t > 600):
             # Trajet bloqué (départ hors de la maison) : un nouvel essai depuis la Homestead, une fois par 10 min.
             self.retry_t = time.time()
             try:
@@ -1217,7 +1222,7 @@ class Supervisor:
                 return
             except Exception as e:
                 why = f"{why} ; nouvel essai raté : {e}"
-        elif stall and cur and cur != self.safe_field():
+        elif stall and not vente and cur and cur != self.safe_field():
             # Deuxième blocage en 10 min : ce champ est écarté (aussi pour le mode argent), DVM se rabat ailleurs.
             # Pas de chemin : 30 min seulement (souvent un départ du mauvais endroit, ex. juste après un PNJ : 18/12,
             # Emerald Terrace écartée 2 h alors que le chemin existait) ; aucun gain : 2 h.

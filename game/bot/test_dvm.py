@@ -1138,3 +1138,19 @@ def test_macro_changee_sur_le_disque_ne_boucle_pas(tmp_path, monkeypatch):
     monkeypatch.setattr(sup, "inject", lambda: page.update(n=page["n"] + 1))
     sup.ensure()
     assert page["n"] == 0
+
+
+def test_vente_sans_chemin_n_ecarte_pas_le_champ(monkeypatch):
+    # 23/12 22:06 : deux ventes ratées de suite, Obsidian Shelf écarté 30 min à tort
+    monkeypatch.setattr(dvm.time, "sleep", lambda s: None)
+    sup, evs, _ = make([])
+    sup.active, sup.field, starts = True, "Obsidian Shelf", []
+    sup.cdp.eval = lambda js, **k: "Obsidian Shelf"
+    monkeypatch.setattr(sup, "start", starts.append)
+    monkeypatch.setattr(sup, "go_home", lambda: None)
+    monkeypatch.setattr(sup, "stop", lambda **k: evs.append(("STOP", k)))
+    for _ in range(4):
+        sup.fail("DVM s'est arrêté seul : pas de chemin vers la station de vente | vente ratée : arrêt")
+    assert starts == ["Obsidian Shelf"] * 4 and not sup.bad_fields and not [1 for k, _ in evs if k == "STOP"]
+    sup.fail("DVM s'est arrêté seul : pas de chemin vers la station de vente")       # cinquième en 10 min : vrai problème
+    assert [1 for k, _ in evs if k == "DVM_FAIL"] and not sup.bad_fields
