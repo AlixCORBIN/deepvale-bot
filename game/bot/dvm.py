@@ -23,7 +23,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-93"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-94"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -238,7 +238,8 @@ class Supervisor:
         self.resume = None              # onglet planté ou navigateur relancé : {"field", "since", "why"}, relance auto
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
-        self.t_resume_try = 0.0
+        self.want = JS_VERSION          # version attendue dans la page
+        self.t_resume_try, self.lot_on = 0.0, False
         self.admin_seen, self.t_mine, self.mine = {}, 0.0, None
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
@@ -280,11 +281,14 @@ class Supervisor:
         r = self.cdp.eval(src + "\n;typeof window.DVM === 'object' && typeof window.DVM.status === 'function' ? 'ok' : 'non'")
         if r != "ok":
             raise RuntimeError("injection sans effet")
+        m = re.search(r"\bD\.version = '([\w.-]{1,20})'", src)
+        if m:                                    # macro modifiée sur le disque avant le rechargement du bot : c'est elle qui tourne (boucle de réinjection le 23/12)
+            self.want = m[1]
         self.log("DVM injecté depuis guard/dvm/dvm.js")
 
     def ensure(self):
         """DVM présent et à la bonne version dans la page ; sinon arrêter l'ancienne boucle et réinjecter."""
-        if self.cdp.eval("window.DVM && window.DVM.version || ''") != JS_VERSION:
+        if self.cdp.eval("window.DVM && window.DVM.version || ''") != self.want:
             # Ancienne version (ou absente) : arrêter sa boucle avant de réinjecter, sinon deux boucles tourneraient.
             self.cdp.eval("(window.DVM && window.DVM.on && window.DVM.stop && window.DVM.stop(), 'ok')")
             for _ in range(90):              # la boucle finit son étape puis passe en phase « idle »
@@ -1361,8 +1365,8 @@ class Supervisor:
         except (TypeError, ValueError):
             return None
         self.status = st
-        if self.active and st.get("version") not in (None, JS_VERSION):      # bot rechargé avec une nouvelle macro
-            self.log(f"DVM {st.get('version')} -> {JS_VERSION} : réinjection")
+        if self.active and st.get("version") not in (None, self.want):      # bot rechargé avec une nouvelle macro
+            self.log(f"DVM {st.get('version')} -> {self.want} : réinjection")
             try:
                 self.start(self.field or self.safe_field())
             except Exception as e:

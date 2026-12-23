@@ -1115,3 +1115,26 @@ def test_lot_de_charms_enregistre_chaque_minute_et_a_la_fin(monkeypatch):
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bot.py"), encoding="utf-8").read()
     r = src[src.index('elif op == "reload"'):]
     assert r.index("save_learned()") < r.index("sys.exit(0)")
+
+
+def test_macro_changee_sur_le_disque_ne_boucle_pas(tmp_path, monkeypatch):
+    # 23/12 21:06 : navigateur relancé entre la modification de la macro et le rechargement du bot -> réinjection sans fin
+    p = tmp_path / "dvm.js"
+    p.write_text("D.version = 'ac-999';   // essai")
+    monkeypatch.setattr(dvm, "JS_PATH", str(p))
+    sup, _, _ = make([])
+    page = {"v": ""}
+    def ev(js, **k):
+        if "D.version = 'ac-999'" in js:
+            page["v"] = "ac-999"
+            return "ok"
+        return page["v"] if js.startswith("window.DVM && window.DVM.version") else True
+    sup.cdp.eval = ev
+    monkeypatch.setattr(dvm.time, "sleep", lambda s: None)
+    assert sup.want == dvm.JS_VERSION
+    sup.ensure()
+    assert sup.want == "ac-999"
+    page["n"] = 0
+    monkeypatch.setattr(sup, "inject", lambda: page.update(n=page["n"] + 1))
+    sup.ensure()
+    assert page["n"] == 0
