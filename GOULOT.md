@@ -26,6 +26,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | 15 | Choix des charms : DVM croyait qu'une recharge réduite de 79 % multipliait les compétences par 4,7 (en vrai +20 % au mieux) et portait quatre TIME SHARD | 27,7 -> 42,4 simulés avec trois totems ; simulateur juste sur le cas mesuré (15,1 prévus, 14,0 réels sans totem) | 0 | corrigé à 21:08 (ac-94) ; **mesuré au Charred Grove avec trois totems : 41,3 ± 2,9** (40 tours), Obsidian Shelf à mesurer (59,6 simulés) |
 | 16 | Lot tiré par séances : plus assez de feuilles pour les totems (récolte divisée par 2,5) | retour au régime normal attendu, sans gain nouveau | 0 | ac-94 : ni potion ni totem pendant un lot ; ac-95 et ac-96 : stock de totems refait plus tôt et d'un coup |
 | 17 | Potions vertes au Charred Grove (GREEN SURGE, GREEN EXTRACT, PRISM EXTRACT), écartées pour garder les feuilles aux totems | 60,2 simulés avec toutes contre 43,8 sans ; 62,7 mesurés sur 5 tours ; mais Obsidian Shelf fait 59,3 sans dépenser de feuilles : presque égalité | feuilles | à trancher après la mesure d'Obsidian Shelf |
+| 19 | Quête FOUR SQUARE : ouvre la cinquième place de compagnon | +1,2 (papillon) à +2,4 (golem) simulés, avant le ralentissement dû à un marcheur de plus | 444 sables | bloquée : le sable ne tombe qu'à l'Amethyst Isle et aux Hot Spring Rocks, interdits |
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
 
