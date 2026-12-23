@@ -1,9 +1,18 @@
 """Coupure admin puis levée, avec le vrai code du bot (guard_tick) et sans jeu."""
 import json
 import os
+import sys
+import types
 
-import bot
-import dvm
+sys.path.insert(0, "/opt/guard")
+for _m in ("mss", "chatgate"):      # absents du conteneur du brain (capture d'écran, filtre du chat) : ce test ne s'en sert pas
+    try:
+        __import__(_m)
+    except ImportError:
+        sys.modules[_m] = types.ModuleType(_m)
+
+import bot  # noqa: E402
+import dvm  # noqa: E402
 
 
 class Muet:
