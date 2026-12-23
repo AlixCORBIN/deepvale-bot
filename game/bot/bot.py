@@ -410,7 +410,7 @@ class Bot:
         self._opchat_t = t
         if img is None:
             img = self.grab()
-        if not self.in_game(img):
+        if not self.dvm.light() and not self.in_game(img):
             return
         # Porte du chat (guard/chatgate.py) : menu, boutique, carte ou DVM en vente/base/établi -> on ne laisse pas
         # guardd taper (les lettres deviendraient des touches de jeu). guardd revérifie lui-même avant et après T.
@@ -1197,6 +1197,7 @@ class Bot:
         """DVM joue : le bot lit le chat, publie les vraies valeurs et surveille (dvm.Supervisor.poll)."""
         if self.state != "DVM":
             self.set_state("DVM")
+        self.dvm.allow_light(self.net is not None and self.net.live())
         img = self.grab()
         self.opchat_tick(img)
         if self.in_game(img):

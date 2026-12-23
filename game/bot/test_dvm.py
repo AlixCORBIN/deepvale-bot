@@ -604,6 +604,22 @@ def test_historique_du_gain_une_ligne_par_minute():
     assert len(lines) == 9001 and json.loads(lines[-1])["t"] == 1_800_001_000
 
 
+def test_dessin_leger_seulement_quand_le_chat_vient_du_reseau():
+    sup, _, _ = make([])
+    sup.cdp.eval = lambda expr, **k: sup.cdp.calls.append(expr) or "leger"
+    sup.allow_light(True, 1000.0)
+    assert sup.cdp.calls == [] and not sup.light(1000.0)      # DVM ne joue pas : pleine finesse
+    sup.active = True
+    sup.allow_light(False, 1000.0)
+    assert sup.cdp.calls == []                                 # chat lu à l'écran : pleine finesse
+    sup.allow_light(True, 1000.0)
+    sup.allow_light(True, 1003.0)
+    assert len(sup.cdp.calls) == 1 and "vueOk" in sup.cdp.calls[0] and sup.light(1010.0) and not sup.light(1026.0)
+    sup.cdp.eval = lambda expr, **k: "plein"
+    sup.allow_light(True, 1006.0)
+    assert not sup.light(1007.0)                               # réglage éteint : l'image fait foi
+
+
 def test_jeu_au_ralenti_alerte_apres_1h():
     def joue(vitesse, page_neuve=None):
         sup, evs, _ = make([])

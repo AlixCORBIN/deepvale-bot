@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-87"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-88"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -42,7 +42,7 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             "potionHorizon": ("int", 60, 7200), "benchVisit": ("int", 0, 300), "chalStock": ("int", 0, 5),
             "chalCharms": ("bool",), "boosts": ("idents",),
             # chantier du 22/12 : interrupteurs coupés par défaut (D.optCd…), et les compétences posées
-            "optCd": ("bool",), "optFull": ("bool",), "optFlameSell": ("bool",), "optCad": ("bool",), "optSec": ("bool",), "optChamp": ("bool",), "optAlt": ("bool",), "optNoFlame": ("bool",), "walkMax": ("int", 0, 9), "hot": ("idents",),
+            "optCd": ("bool",), "optFull": ("bool",), "optFlameSell": ("bool",), "optCad": ("bool",), "optSec": ("bool",), "optChamp": ("bool",), "optAlt": ("bool",), "optNoFlame": ("bool",), "walkMax": ("int", 0, 9), "optLeger": ("int", 0, 99), "hot": ("idents",),
             # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
             "banFields": ("fieldids",)}
 # Règle d'autonomie du 22/12 : 60 % de l'argent par achat, réserve de 10 % (tenue par DVM.canSpend), remboursement < 24 h
@@ -1212,6 +1212,25 @@ class Supervisor:
         else:
             m.append([round(now), bag - old])
             self.watch["mined"] = [x for x in m if now - x[0] < LOSS_WINDOW_S]
+
+    def allow_light(self, chat_ok, now=None):
+        """Dessin léger (DVM.optLeger) : le jeu dessine moins de pixels, donc l'écran n'est plus lisible par le bot. Permis seulement tant que le chat
+        arrive par le réseau : l'autorisation tient 20 s dans la page et se renouvelle ici toutes les 5 s. Sans elle, la pleine finesse revient seule."""
+        now = now or time.time()
+        if not (self.active and chat_ok):
+            return
+        if now - getattr(self, "_light_t", 0) < 5:
+            return
+        self._light_t = now
+        try:
+            v = self.cdp.eval("window.DVM && window.DVM.optLeger ? (window.DVM.vueOk = Date.now(), 'leger') : 'plein'")
+            self._light_on = now if v == "leger" else 0
+        except Exception:            # page occupée : l'autorisation expire d'elle-même
+            pass
+
+    def light(self, now=None):
+        """L'écran peut être en dessin léger : ne pas conclure « plus en jeu » d'après l'image."""
+        return bool(self.active and (now or time.time()) - getattr(self, "_light_on", 0) < 25)
 
     def poll(self):
         """Relevé (toutes les 10 s quand DVM est actif). Renvoie le statut (dict) ou None."""
