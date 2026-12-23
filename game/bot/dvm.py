@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-73"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-74"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
