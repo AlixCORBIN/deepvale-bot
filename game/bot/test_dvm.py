@@ -904,6 +904,7 @@ def test_interrupteurs_du_chantier():
     """dvm_set optCd|optFull|optFlameSell|optCad et hot : commandes fixes, valeurs contrôlées."""
     assert dvm.build("dvm_set", ["optCd", "on"]) == '(window.DVM["optCd"] = true, \'ok\')'
     assert dvm.build("dvm_set", ["optSec", "off"]) == '(window.DVM["optSec"] = false, \'ok\')'
+    assert dvm.build("dvm_set", ["optChamp", "on"]) == '(window.DVM["optChamp"] = true, \'ok\')'
     assert dvm.build("dvm_set", ["hot", "spectral", "shock", "meteor", "flame"]) == '(window.DVM["hot"] = ["spectral", "shock", "meteor", "flame"], \'ok\')'
     for bad in (["optCd", "7"], ["hot", "x;alert(1)"], ["optInconnu", "on"]):
         with pytest.raises(ValueError):
