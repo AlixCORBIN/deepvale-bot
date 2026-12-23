@@ -146,6 +146,7 @@ class Bot:
         self.sct = mss.MSS()
         self.state = "IDLE"
         self.paused = False
+        self.admin_cut = False          # une coupure admin est en cours (fichier admin_stop vu)
         self.admin_why = None           # avertissement ou admin vu dans le chat (fils réseau), traité par guard_tick
         self.slashes = 0
         self._opchat_t = 0
@@ -614,13 +615,25 @@ class Bot:
         # hors DVM, la page peut être sur le menu : vérifier l'expulsion avant de cliquer PLAY
         why, self.admin_why = self.admin_why or self.dvm.gone_check(force=not self.dvm.active and not self.paused), None
         if why:
-            self.dvm.admin_stop(why)
+            why = why if isinstance(why, dict) else {"why": why}
+            self.dvm.admin_stop(why["why"], doubt=bool(why.get("doubt")))
+        self.dvm.mine_state()
         if self.dvm.admin_stopped():
+            self.admin_cut = True
             self.dvm.idle_check(stopped=True)
             if not self.paused:
                 self.pause("minage coupé : admin ou avertissement (bridge/control/admin_stop)")
                 return True
             return False
+        if self.admin_cut:                      # Alix a levé la coupure : DVM repart seul, sans autre commande
+            self.admin_cut = False
+            event("ADMIN_LIFTED")
+            inp.release_all()
+            self.unpause()
+            self.fails, self.quest = 0, None
+            self.dvm.ask_resume("coupure levée par Alix")
+            self.set_state("IDLE")
+            return True
         # connexion refusée : Alix se connecte à la main (règle des identifiants), relancer n'y changerait rien
         if self.dvm.idle_check(stopped=self.paused and self.problem == "LOGIN_REQUIRED"):
             why = f"en pause : {self.problem}" if self.paused else ("DVM actif mais bloqué" if self.dvm.active else "DVM arrêté")
@@ -697,6 +710,7 @@ class Bot:
                 self.unpause()
                 self.fails = 0
                 self.set_state("IDLE")
+                self.dvm.ask_resume("reprendre")   # sans ça, l'ancienne boucle repart et gêne DVM (23/12 17:14)
             elif op == "reload" and not a:
                 log("reload : redémarrage du processus du bot")
                 sys.exit(0)
@@ -1255,6 +1269,7 @@ class Bot:
             if not self.paused:
                 self.pause("STOP")
             self.dvm.idle_check(stopped=True)
+            self.dvm.mine_state(cut="stop")
             time.sleep(2)
             return
         if self.guard_tick():

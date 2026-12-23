@@ -43,8 +43,15 @@ permis, avec potions, totems et engrais. Codé dans `game/bot/dvm.py` et `bot.py
    boosts actifs) et on continue. Pertes au-dessus de 5 % du gain sur 1 h : autre champ pendant 1 h, message à Alix.
 2. **Autre champ touché** : lui seul est interdit (`bridge/rejected_fields.json`), message à Alix, on continue ailleurs.
    Plus jamais d'arrêt complet pour un retrait. Seule Alix rend un champ interdit.
-3. **Avertissement, kick, ban ou message d'un admin** : minage coupé (`bridge/control/admin_stop`, événement `ADMIN_ALERT`),
-   message à Alix aussitôt. Personne d'autre qu'Alix ne lève cette coupure. Comptes admin et dev : `bridge/admins.json`.
+3. **Messages d'admin et du serveur (Alix, 23/12, REMPLACE « tout message d'un admin coupe »)**. Codé dans `game/bot/adminmsg.py` (tests dans
+   `test_dvm.py`) ; comptes admin et dev : `bridge/admins.json`.
+   a) **Couper** (`bridge/control/admin_stop`, événement `ADMIN_ALERT`) seulement si le serveur envoie un avertissement, un kick ou un ban, ou si un
+      admin ou un dev demande au bot d'arrêter, de ralentir ou de quitter un champ, ou l'accuse de triche ou de gêner le jeu.
+   b) **Tout autre message d'un admin** : on continue de miner, Alix le reçoit dans Messages avec le texte exact (`ADMIN_SAID`).
+   c) **Vrai doute sur un message qui vise le bot** : couper, et demander tout de suite à Alix dans Messages, avec le texte exact et la raison.
+   d) **Pendant une coupure** : continuer ce qui ne touche pas au jeu (simulateur, analyses, corrections, tests) ; aucune commande au bot.
+   e) Seul·e Alix lève la coupure. Dès qu'il ou elle l'écrit (« reprends le minage ») : supprimer `admin_stop`, rien d'autre ; DVM repart seul (`ADMIN_LIFTED`,
+      `DVM_RESUMED`), puis vérifier que le sac monte. Les mêmes phrases d'un joueur normal ne coupent rien.
 4. **Ne jamais contourner l'anti-triche**, ni en chercher le seuil, ni régler le débit pour passer dessous.
 5. **Reprise automatique** : rien miné, vendu ou fabriqué par DVM depuis 10 min, sans STOP ni coupure admin : le superviseur
    relance seul (`AUTO_RESUME`), puis relance le navigateur au deuxième échec ; message à Alix. Exception : connexion refusée
@@ -203,8 +210,12 @@ Limites propres au relais :
   l'argent ; 15 % par heure pour les tirages (charms, œufs, défi), si l'espérance est rentable. DVM les applique lui-même ; ne règle jamais `enchAbove` pour contourner.
 - **Alix rend un champ interdit** (son message le nomme, par exemple « Amethyst Isle autorisée ») : `dvm_unban <amethyst|quartz|sacred|…>` pendant
   que tu traites ce message, puis vérifie `rejected_fields.json` et réponds. Refusé par le bot dans tout autre cas : jamais de ton propre chef.
-- **Minage coupé par un admin** (`ADMIN_ALERT`, `bridge/control/admin_stop`) : ne relance rien, ne supprime pas ce fichier,
-  ne réponds pas à l'admin ; Alix est déjà prévenue.
+- **Minage coupé par un admin** (`ADMIN_ALERT`, `bridge/control/admin_stop`) : ne relance rien, ne réponds pas à l'admin ; Alix a déjà reçu le
+  message. Ne supprime ce fichier que si un message d'Alix lève la coupure (« reprends le minage ») : DVM repart alors seul, vérifie que le sac monte.
+  Pendant la coupure, avance ce qui ne touche pas au jeu (simulateur, analyses, corrections, tests). Une phrase mal classée se corrige dans
+  `game/bot/adminmsg.py`, avec un test, sans jamais lever la coupure toi-même.
+- **Page d'état** (`status/status.py`, conteneur à part) : 200 si ça mine, 503 si le minage est coupé, si rien n'est miné depuis 15 min ou si le bot est
+  muet. Elle lit `bridge/status/mine_state.json`, écrit par le bot toutes les 20 s. Un tirage de charms se fait donc par séances de 10 min (`D.lotS`).
 - **Quête contre mode argent** : voir `CLAUDE.md` (le superviseur compare seul ; ne force pas le champ en mode argent).
 - **Routine « goulot »** : toutes les heures, et après chaque achat ou quête rendue, suis la section « Routine
   goulot » de `CLAUDE.md` ; écris l'analyse dans `GOULOT.md` et une ligne dans `SUIVI.md`.

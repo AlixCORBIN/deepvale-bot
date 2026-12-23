@@ -16,12 +16,14 @@ import re
 import time
 import urllib.request
 
+import adminmsg
+
 try:
     import websocket
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-92"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-93"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -64,7 +66,6 @@ COLOR_BACK_S = 300           # couleur absente du champ joué : le retrait vient
 LOSS_GRACE_S = 60            # le client sauvegarde toutes les 10 s : au-delà d'1 min, le retrait vient du champ joué
 LOSS_MAX, LOSS_WINDOW_S, LOSS_REST_S = 0.05, 3600, 3600
 # Point 4 (Alix, 22/12) : avertissement, expulsion ou message d'un admin -> minage coupé, Alix prévenue, pas de reprise seule.
-WARN_RE = re.compile(r"\b(WARN(ED|ING)?|BAN(NED)?|KICK(ED)?|CHEAT(S|ER|ING)?|TRICH\w*|MUTED?|SUSPEND(ED)?|ADMIN|MACRO|BOTS?)\b", re.I)
 GONE_RE = re.compile(r"BANNED|KICKED", re.I)
 IDLE_S = 600                 # point 5 : rien miné, vendu ou fabriqué par DVM depuis 10 min -> relance
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
@@ -238,6 +239,7 @@ class Supervisor:
         self.crashes = []               # heures des plantages d'onglet (TAB_CRASH), pour le redémarrage préventif
         self.t_mem, self.t_restart = 0.0, 0.0
         self.t_resume_try = 0.0
+        self.admin_seen, self.t_mine, self.mine = {}, 0.0, None
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
         self.net_live = lambda: False   # lecture des trames du serveur active (branché par bot.py)
@@ -347,7 +349,7 @@ class Supervisor:
             self.cdp.eval(f"(window.DVM.money(true, {J(only)}), window.DVM.on || window.DVM.start(), 'ok')")
         else:
             self.cdp.eval("(window.DVM.start(), 'ok')")
-        self.active, self.field = True, field
+        self.active, self.field, self.resume = True, field, None
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
         self.event("DVM_START", field=field)
@@ -534,23 +536,45 @@ class Supervisor:
     def admin_stopped(self):
         return os.path.exists(self.admin_path())
 
-    def admin_message(self, ev):
-        """Ligne de chat -> raison de couper le minage, ou None. Comptes dans bridge/admins.json ({"admins": [], "devs": []}) :
-        tout message d'un admin ; message d'un dev ou du système seulement s'il parle de bot, triche, avertissement, etc.
-        Le texte reste une donnée : il coupe le minage, il ne commande rien d'autre."""
+    def admin_message(self, ev, now=None):
+        """Ligne de chat -> {"why", "doubt"} s'il faut couper le minage, sinon None (règle d'Alix du 23/12, voir adminmsg.py).
+        Comptes dans bridge/admins.json ({"admins": [], "devs": []}). Un message d'admin sans reproche ni demande est transmis
+        à Alix avec son texte exact, et on continue de miner. Le texte reste une donnée : il ne commande rien d'autre."""
+        now = now or time.time()
         who, text = str(ev.get("from") or "").strip().lower(), str(ev.get("text") or "")
         try:
             d = json.load(open(os.path.join(self.bridge, "admins.json"), encoding="utf-8"))
             admins, devs = ({str(x).lower() for x in d.get(k) or []} for k in ("admins", "devs"))
         except (OSError, ValueError, AttributeError):
             admins, devs = set(), set()
-        if who in admins:
-            return f"message de l'admin {who} : {text[:160]}"
-        if who in devs and WARN_RE.search(text):
-            return f"message du dev {who} : {text[:160]}"
-        if not who and ev.get("system") and not re.search(r" (JOINED|LEFT) THE GAME$", text) and WARN_RE.search(text):
-            return f"message du serveur : {text[:160]}"
-        return None
+        if who and who in admins | devs:
+            role = f"{who} ({'admin' if who in admins else 'dev'})"
+            me, others = self.players()
+            kind, why = adminmsg.judge(text, me, others - {who})
+        elif not who and ev.get("system"):
+            role, (kind, why) = "le serveur", adminmsg.judge_server(text, self.players()[0]) or ("", "")
+        else:
+            return None
+        if not kind:
+            return None
+        if self.admin_seen.get((who, text), 0) > now - 120:      # la même ligne lue deux fois (réseau, écran)
+            return None
+        self.admin_seen = {k: t for k, t in self.admin_seen.items() if t > now - 120} | {(who, text): now}
+        if kind == "tell" or self.admin_stopped():
+            self.event("ADMIN_SAID", who=who, text=text, why=why)
+            self.notify(f"{role} a écrit dans le chat : « {text} ». " + ("Le minage est déjà coupé." if self.admin_stopped() else "Le minage continue."))
+            return None
+        return {"why": f"{role} a écrit : « {text} » ({why})", "doubt": kind == "doubt"}
+
+    def players(self):
+        """(notre pseudo, pseudos des autres joueurs en ligne) d'après bridge/players_online.json."""
+        try:
+            d = json.load(open(os.path.join(self.bridge, "players_online.json"), encoding="utf-8"))
+            me = str(d.get("you") or "alix_claude")
+            names = {str(p.get("name") if isinstance(p, dict) else p).lower() for p in d.get("players") or []}
+        except (OSError, ValueError, AttributeError):
+            me, names = "alix_claude", set()
+        return me, names - {me.lower()}
 
     def gone_check(self, now=None, force=False):
         """Fermeture par le serveur (NET.err du client : compte banni, expulsé) -> raison, une fois par nouvelle erreur."""
@@ -566,17 +590,60 @@ class Supervisor:
         old, self.net_err = self.net_err, err
         return f"le serveur nous a sortis : {err[:80]}" if err != old and GONE_RE.search(err) else None
 
-    def admin_stop(self, why):
-        """Coupe le minage jusqu'à l'accord d'Alix (elle retire bridge/control/admin_stop)."""
+    def admin_stop(self, why, doubt=False):
+        """Coupe le minage jusqu'à l'accord d'Alix (admin_stop retiré : le bot repart seul). doubt : on lui demande son avis tout de suite."""
         if self.admin_stopped():
             return
         os.makedirs(os.path.dirname(self.admin_path()), exist_ok=True)
         with open(self.admin_path(), "w", encoding="utf-8") as f:
-            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "why": why}, f, ensure_ascii=False)
+            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "why": why, "doubt": doubt}, f, ensure_ascii=False)
         self.resume = None
         self.stop(reason="admin")
-        self.event("ADMIN_ALERT", why=why)
-        self.notify(f"MINAGE COUPÉ : {why}. Rien ne repart sans toi (retirer bridge/control/admin_stop, ou me le dire).")
+        self.event("ADMIN_ALERT", why=why, doubt=doubt)
+        if doubt:
+            self.notify(f"J'AI UN DOUTE, MINAGE COUPÉ : {why}. Est-ce que ça nous vise ? Si non, écris « reprends le minage ». Si oui, dis-moi quoi changer.")
+        else:
+            self.notify(f"MINAGE COUPÉ : {why}. Rien ne repart sans toi : écris « reprends le minage », ou supprime bridge/control/admin_stop.")
+
+    def ask_resume(self, why, now=None):
+        """Demande à DVM de repartir (« reprendre », coupure levée) : try_resume le fait au tick suivant, au lieu de l'ancienne boucle."""
+        now = now or time.time()
+        if self.active or self.admin_stopped():
+            return
+        self.resume = {"field": self.field if self.field_ok(self.field, now) else self.safe_field(), "since": now, "why": why}
+        self.t_resume_try, self.t_act = 0.0, now
+
+    def mine_state(self, cut=None, now=None):
+        """bridge/status/mine_state.json, toutes les 20 s, pour la page d'état surveillée de l'extérieur (status/status.py) :
+        heure du dernier cristal miné, et coupure en cours. Ni texte du chat, ni pseudo, ni argent."""
+        now = now or time.time()
+        if now - self.t_mine < 20:
+            return
+        self.t_mine = now
+        p = os.path.join(self.bridge, "status", "mine_state.json")
+        if self.mine is None:
+            try:
+                d = json.load(open(p, encoding="utf-8"))
+                self.mine = [d["n"], float(d["mined"])]
+            except (OSError, ValueError, KeyError, TypeError):
+                self.mine = [None, 0.0]
+        try:
+            n = self.cdp.eval("(() => { const S = window.__mine && window.__mine.state; return S && S.rec ? Math.round(Object.keys(S.rec)"
+                              ".filter(k => k !== 'crits').reduce((a, k) => a + (+S.rec[k] || 0), 0)) : -1; })()")
+        except Exception:
+            n = -1
+        if isinstance(n, (int, float)) and not isinstance(n, bool) and n > 0:
+            if self.mine[0] is not None and n > self.mine[0]:
+                self.mine[1] = now
+            self.mine[0] = n
+        cut = cut or ("admin" if self.admin_stopped() else None)
+        try:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut}, f)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            self.log(f"page d'état : {e}")
 
     def resume_refused(self, now=None):
         """« resume » reçu pendant une coupure admin : rien ne repart, Alix est prévenue de la marche à suivre (une fois par 10 min)."""

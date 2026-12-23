@@ -56,6 +56,7 @@ jeu, qui accepte les bots.)
 | `guard/` | Garde-fous : `guardd`, connexion auto (`login.py`), filtre de sortie du chat |
 | `tools/` | Capture, calibration des templates, pilotage manuel, hook pre-push |
 | `brain/` | Superviseur IA (à venir) |
+| `status/` | Page d'état pour une surveillance extérieure : 200 si le bot mine, 503 sinon |
 
 ## Installation
 
@@ -67,7 +68,7 @@ cp .env.example .env              # adapter : dossier d'exécution, IP d'écoute
 cp CLAUDE.example.md CLAUDE.md    # mémoire du superviseur
 
 # Dossier d'exécution (DEEPVALE_RUNTIME, ./runtime par défaut)
-mkdir -p runtime/{bridge,secrets,data/chromium-profile,data/screenshots}
+mkdir -p runtime/{bridge/status,secrets,data/chromium-profile,data/screenshots}
 chmod 711 runtime/secrets
 printf 'VNC_PASSWORD=%s\n' "$(openssl rand -base64 6)" > runtime/secrets/vnc.env && chmod 600 runtime/secrets/vnc.env
 touch runtime/secrets/chat_extra.txt && chmod 644 runtime/secrets/chat_extra.txt   # mots interdits locaux
@@ -80,6 +81,8 @@ docker compose up -d --build
 ```
 
 Ouvrir ensuite `http://<NOVNC_BIND>:6080/` pour voir le jeu. Le mot de passe VNC est dans `runtime/secrets/vnc.env`.
+`http://<STATUS_BIND>:6082/` répond 200 si le bot a miné dans les 15 dernières minutes, 503 sinon (coupure, arrêt, bot muet) : à donner à un
+outil de surveillance comme Uptime Kuma. Une ligne de texte, sans pseudo ni montant.
 Pour un reverse proxy (réseau Docker partagé, etc.), utiliser un `docker-compose.override.yml`, ignoré par git.
 
 ### Templates de vision

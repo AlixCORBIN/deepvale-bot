@@ -70,6 +70,31 @@ services:
 
   # Interface de suivi et de pilotage (web/). Monte bridge/ en lecture seule ; les chemins inscriptibles
   # (cmd.txt, inbox/, control/, operator_notes.md) sont ajoutés un par un ; à créer avant le démarrage. Aucun secret, aucun socket Docker.
+  # Page d'état pour une surveillance extérieure (Uptime Kuma, etc.) : 200 si le bot mine, 503 sinon. Une ligne de texte,
+  # aucun secret. Ne voit que bridge/status/, en lecture seule.
+  status:
+    image: python:3.13-slim-trixie
+    container_name: deepvale-status
+    restart: unless-stopped
+    init: true
+    user: "1000:1000"
+    command: ["python3", "-u", "/app/status.py"]
+    environment:
+      MAX_IDLE_S: ${STATUS_MAX_IDLE_S:-900}
+    ports:
+      - "${STATUS_BIND:-${NOVNC_BIND:-127.0.0.1}}:${STATUS_PORT:-6082}:8080"
+    volumes:
+      - ./status/status.py:/app/status.py:ro
+      - ${DEEPVALE_RUNTIME:-./runtime}/bridge/status:/status:ro
+    networks: [status]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    cpus: 0.2
+    mem_limit: 64m
+    pids_limit: 32
+
   web:
     build:
       context: ./web
@@ -277,3 +302,4 @@ networks:
   brain_internal:
     internal: true
   egress_out: {}
+  status: {}                  # page d'état seule : aucun autre conteneur du projet dessus

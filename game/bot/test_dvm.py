@@ -743,15 +743,98 @@ def _admins(d):
     json.dump({"admins": ["Patron"], "devs": ["Codeur"]}, open(os.path.join(d, "admins.json"), "w"))
 
 
-def test_message_admin_reconnu():
+def _joueurs(d, *noms):
+    json.dump({"you": "alix_claude", "players": [{"name": n} for n in noms]}, open(os.path.join(d, "players_online.json"), "w"))
+
+
+def test_message_admin_banal_ne_coupe_pas_et_est_transmis():
+    # 23/12 12:27 : cette phrase, adressée à un autre joueur, avait coupé le minage 5 h
+    sup, evs, d = make([])
+    _admins(d)
+    _joueurs(d, "Patron", "Claude", "Theo")
+    phrases = ["T'AS VU YA CLAUDE QUI JOUE", "SALUT CLAUDE", "SALUT ALIX_CLAUDE", "TON BOT EST FORT", "ARRETE PAS TON BOT", "THEO ARRETE DE FARM ICI",
+               "LE SERVEUR S'ARRETE DANS 5 MIN", "IL FARM NON STOP", "TU ES A LA COMBIEN DE FLINT", "J'ARRETE LE JEU"]
+    for t in phrases:
+        assert sup.admin_message({"from": "PATRON", "text": t}) is None, t
+    m = _messages(d)
+    assert len(m) == len(phrases) and any("« T'AS VU YA CLAUDE QUI JOUE »" in x and "continue" in x for x in m)
+    assert sup.admin_message({"from": "PATRON", "text": "SALUT CLAUDE"}) is None and len(_messages(d)) == len(phrases)   # même ligne lue deux fois
+
+
+def test_demande_ou_accusation_d_un_admin_coupe():
     sup, _, d = make([])
     _admins(d)
-    assert sup.admin_message({"from": "PATRON", "text": "SALUT"})
-    assert sup.admin_message({"from": "CODEUR", "text": "ARRETE TON BOT"})
-    assert not sup.admin_message({"from": "CODEUR", "text": "HELLO"})
-    assert sup.admin_message({"from": "", "text": "WARNING: SUSPICIOUS ACTIVITY", "system": True})
-    assert not sup.admin_message({"from": "", "text": "ADMIN JOINED THE GAME", "system": True})
-    assert not sup.admin_message({"from": "JOUEUR", "text": "TU VAS TE FAIRE BAN"})      # un joueur ne peut pas nous arrêter
+    _joueurs(d, "Patron", "Claude", "Theo")
+    for who in ("PATRON", "Codeur"):
+        for t in ("arrête ton bot", "stop le farm ici", "tu triches", "ARR?TE TON BOT", "RALENTIS TON BOT", "SORS DE CE CHAMP", "TU GENES TOUT LE MONDE",
+                  "JE VAIS TE BAN", "STOP YOUR BOT", "ALIX_CLAUDE ARRETE"):
+            r = sup.admin_message({"from": who, "text": t})
+            assert r and not r["doubt"] and f"« {t} »" in r["why"], (who, t)
+    assert not _messages(d)                                  # le message part avec la coupure
+
+
+def test_les_memes_phrases_d_un_joueur_ne_coupent_pas():
+    sup, _, d = make([])
+    _admins(d)
+    for t in ("arrête ton bot", "stop le farm ici", "tu triches", "TU VAS TE FAIRE BAN", "PATRON : ARRETE TON BOT"):
+        assert sup.admin_message({"from": "JOUEUR", "text": t}) is None
+    assert not _messages(d)
+
+
+def test_vrai_doute_coupe_et_demande():
+    sup, evs, d = make([])
+    _admins(d)
+    _joueurs(d, "Patron", "Claude")
+    for t in ("ARRETE", "CLAUDE ARRETE DE FARM", "TON BOT EST BIZARRE", "T'AS ARRETE TON BOT ?"):
+        r = sup.admin_message({"from": "PATRON", "text": t})
+        assert r and r["doubt"], t
+    sup.active = True
+    sup.admin_stop(r["why"], doubt=True)
+    m = _messages(d)
+    assert sup.admin_stopped() and len(m) == 1 and "DOUTE" in m[0] and "« T'AS ARRETE TON BOT ? »" in m[0] and "Est-ce que ça nous vise ?" in m[0]
+    assert sup.admin_message({"from": "PATRON", "text": "TU TRICHES"}) is None and "déjà coupé" in _messages(d)[-1]      # pendant une coupure : transmis
+
+
+def test_message_du_serveur():
+    sup, _, d = make([])
+    sysm = lambda t: sup.admin_message({"from": "", "text": t, "system": True})
+    assert not sysm("WARNING: SUSPICIOUS ACTIVITY")["doubt"] and sysm("YOU WERE KICKED") and sysm("YOUR ACCOUNT HAS BEEN BANNED")
+    assert sysm("BOTS ARE NOT ALLOWED")["doubt"]
+    for t in ("ADMIN JOINED THE GAME", "THEO WAS KICKED", "WELCOME TO SERVER 1! PRESS T TO CHAT", "CONNECTION LOST, RECONNECTING..."):
+        assert sysm(t) is None, t
+
+
+def test_reprise_apres_accord_rend_la_main_a_dvm():
+    sup, _, d = make([])
+    sup.field = "Obsidian Shelf"
+    sup.admin_stop("x")
+    sup.ask_resume("reprendre")
+    assert sup.resume is None                                # la coupure tient
+    os.remove(sup.admin_path())
+    sup.ask_resume("reprendre")
+    assert sup.resume["field"] == "Obsidian Shelf" and sup.t_resume_try == 0
+
+
+def test_etat_du_minage_pour_la_surveillance():
+    sup, _, d = make([])
+    lire = lambda: json.load(open(os.path.join(d, "status", "mine_state.json")))
+    vals = iter([100, 100, 250, -1])
+    sup.cdp.eval = lambda js, **k: next(vals)
+    t = 5_000_000.0
+    sup.mine_state(now=t)
+    assert lire() == {"ts": t, "mined": 0.0, "n": 100, "cut": None}
+    sup.mine_state(now=t + 5)                                # trop tôt : rien
+    sup.mine_state(now=t + 30)
+    assert lire()["mined"] == 0.0
+    sup.mine_state(now=t + 60)
+    assert lire()["mined"] == t + 60
+    sup.admin_stop("x")
+    sup.mine_state(now=t + 90)                               # page illisible : l'heure du dernier cristal reste
+    assert lire() == {"ts": t + 90, "mined": t + 60, "n": 250, "cut": "admin"}
+    sup2 = dvm.Supervisor(d, lambda k, **kw: None, lambda m: None, cdp=FakeCDP([]))
+    sup2.cdp.eval = lambda js, **k: 250
+    sup2.mine_state(cut="stop", now=t + 120)                 # après un redémarrage : rien n'est oublié
+    assert lire() == {"ts": t + 120, "mined": t + 60, "n": 250, "cut": "stop"}
 
 
 def test_expulsion_vue_une_seule_fois():
