@@ -21,7 +21,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-74"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-75"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1012,7 +1012,7 @@ class Supervisor:
         if k == "erreur":
             return "calcul impossible : " + str(o.get("name"))[:80]
         if k == "forge":
-            return "objectif long terme : accord d'Alix requis (montant)"
+            return "objectif long terme : achat sur ordre explicite (dvm_buy) après le simulateur"
         if k == "bâtiment":
             return str(why or "matières manquantes : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in o.get("missing") or []))[:100]
         if k == "fusion":
