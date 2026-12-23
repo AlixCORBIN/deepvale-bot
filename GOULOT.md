@@ -20,6 +20,7 @@ Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7
 | 10 | Potions et totems jugés impossibles quand un champ interdit était la seule source d'une matière, malgré le stock | jusqu'à +5 simulés (23,0 -> 28,0) sans compter les potions violettes | 0 | corrigé à 05:44 (ac-79), mesuré avec la ligne 9 |
 | 11 | Le jeu tournait au ralenti (13 images/s, horloge à 0,66-0,70 au champ) : textes relus depuis la carte graphique à chaque image | **mesuré : 28,9 ± 1,3 (07:50-09:22, 139 tours) contre 25,6 ± 2,7 avant**, soit +3,3 ± 3,0 | 0 | corrigé à 07:45, gardé |
 | 12 | Compagnons marcheurs : chacun balaie tout le champ et ralentit le jeu (horloge 0,780 ± 0,007 avec 3 compagnons, 0,698 ± 0,016 avec 4) | jusqu'à +10 % estimé avec un seul marcheur | 0 | essai croisé n°2 depuis 10:45 |
+| 14 | Défi de Pip refait avec l'équipement du 23/12 (record 68.621 -> 177.881 ; récompense en score^0,4 sans plafond) | prévision +6 % (8.818 -> 9.345 pièces/s), à mesurer ; à refaire après les charms | 1.000 pièces, 2 min 30 | fait à 11:18 |
 | 13 | Dessin léger : 4 fois moins de pixels ; l'interface et les effets des voisins prenaient 40 % de chaque image | interface 14,4 -> 4,1 ms par image ; gain en cours de mesure (jusqu'à +15 % estimé) | 0 | allumé à 11:06 (`optLeger 50`) |
 | 7 | Commandes de Flint | perdent jusqu'à ORDER 40, gagnent ensuite | — | bloqué par l'Amethyst Isle |
 | 8 | Outils à 15 M | +8,6 à +13 (prudent) | 15 M | bloqué par le Sacred Circle |
