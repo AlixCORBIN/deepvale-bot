@@ -23,7 +23,8 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-102"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-103"   # doit égaler D.version dans guard/dvm/dvm.js
+START_S, START_RETRY_S = 90, 10     # démarrage du mode argent : délai de réponse de la page, attente avant le second essai
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -324,6 +325,18 @@ class Supervisor:
     def field_ok(self, f, now=None):
         return f in FIELDS and f not in self.banned() and self.bad_fields.get(f, 0) <= (now or time.time())
 
+    def start_patient(self, field):
+        """start(), avec un second essai si la page ne répond pas : juste après une injection, le choix d'équipement la fige 13 à 26 s
+        (24/12 20:09 : délai de 20 s dépassé, DVM abandonné alors qu'il allait partir)."""
+        try:
+            return self.start(field)
+        except Exception as e:
+            if "timed out" not in str(e).lower() and "timeout" not in type(e).__name__.lower():
+                raise
+            self.log(f"démarrage de DVM : page figée ({str(e)[:60]}), second essai")
+            time.sleep(START_RETRY_S)
+            return self.start(field)
+
     def start(self, field):
         if self.admin_stopped():
             raise RuntimeError("minage coupé : avertissement, expulsion ou message d'un admin (bridge/control/admin_stop) ; seule Alix le lève")
@@ -351,7 +364,7 @@ class Supervisor:
         if self.money:
             only = self.money_hold["field"] if self.money_hold and self.field_ok(self.money_hold.get("field")) else None
             # le mode argent choisit champ et équipement AVANT le départ (sinon le champ change en plein trajet)
-            self.cdp.eval(f"(window.DVM.money(true, {J(only)}), window.DVM.on || window.DVM.start(), 'ok')")
+            self.cdp.eval(f"(window.DVM.money(true, {J(only)}), window.DVM.on || window.DVM.start(), 'ok')", timeout=START_S)
         else:
             self.cdp.eval("(window.DVM.start(), 'ok')")
         self.active, self.field, self.resume = True, field, None
@@ -1360,7 +1373,7 @@ class Supervisor:
                     self.reinjects.append(now)
                     self.reinjected_t = now
                     try:
-                        self.start(self.field or "Amethyst Isle")
+                        self.start_patient(self.field or "Amethyst Isle")
                         self.event("DVM_REINJECT")
                     except Exception as e:
                         self.fail(f"réinjection : {e}")
@@ -1375,7 +1388,7 @@ class Supervisor:
         if self.active and st.get("version") not in (None, self.want):      # bot rechargé avec une nouvelle macro
             self.log(f"DVM {st.get('version')} -> {self.want} : réinjection")
             try:
-                self.start(self.field or self.safe_field())
+                self.start_patient(self.field or self.safe_field())
             except Exception as e:
                 self.fail(f"réinjection : {e}")
             return st

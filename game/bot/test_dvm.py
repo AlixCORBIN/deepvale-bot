@@ -1157,3 +1157,27 @@ def test_vente_sans_chemin_n_ecarte_pas_le_champ(monkeypatch):
     assert starts == ["Obsidian Shelf"] * 4 and not sup.bad_fields and not [1 for k, _ in evs if k == "STOP"]
     sup.fail("DVM s'est arrêté seul : pas de chemin vers la station de vente")       # cinquième en 10 min : vrai problème
     assert [1 for k, _ in evs if k == "DVM_FAIL"] and not sup.bad_fields
+
+
+def test_reinjection_page_figee_second_essai(monkeypatch):
+    # 24/12 20:09 : 26 s de gel après l'injection, délai dépassé, retour à la boucle vision alors que tout allait bien
+    monkeypatch.setattr(dvm.time, "sleep", lambda s: None)
+    sup, evs, _ = make([])
+    vus = []
+
+    def start(field, rate=[1]):
+        vus.append(field)
+        if rate and rate.pop():
+            raise TimeoutError("Connection timed out")
+        sup.active = True
+    monkeypatch.setattr(sup, "start", start)
+    sup.start_patient("Obsidian Shelf")
+    assert vus == ["Obsidian Shelf"] * 2 and sup.active and not evs
+
+    def refuse(field):
+        vus.append(field)
+        raise RuntimeError("window.__mine absent")
+    monkeypatch.setattr(sup, "start", refuse)
+    with pytest.raises(RuntimeError):          # une vraie erreur remonte tout de suite, sans second essai
+        sup.start_patient("Obsidian Shelf")
+    assert len(vus) == 3
