@@ -545,10 +545,11 @@ def test_champ_de_quete_ecarte_rend_la_main_au_mode_argent():
 
 
 def test_routine_multiplicateurs_selon_esperance():
-    g = {"eggs": False, "draw": False}
+    g = {"eggs": False}
     d = dvm.Supervisor.spend_special
-    assert d({"kind": "tirage", "payback_h": 40, "why": None}, g, False).startswith("pas rentable") and not g["draw"]
-    assert d({"kind": "tirage", "payback_h": 2, "why": None}, g, False).startswith("autorisé") and g["draw"]
+    assert d({"kind": "tirage", "payback_h": 40, "why": None}, g, False).startswith("pas rentable")
+    # rentable en pièces, mais pas en temps de table : jamais rallumé tout seul (24/12)
+    assert d({"kind": "tirage", "payback_h": 2, "why": None}, g, False).startswith("par lots seulement") and g == {"eggs": False}
     assert d({"kind": "oeuf", "name": "ŒUF DU NID (couvaison 24 h)", "payback_h": 27, "why": None}, g, False).startswith("autorisé") and g["eggs"]
     assert d({"kind": "forge", "payback_h": 5}, g, False).startswith("objectif")
 

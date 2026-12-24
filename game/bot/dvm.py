@@ -23,7 +23,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-100"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-101"   # doit égaler D.version dans guard/dvm/dvm.js
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
 JS_PATH = "/opt/guard/dvm/dvm.js"
@@ -1063,7 +1063,7 @@ class Supervisor:
                                            -((o.get("gain_h") or 0) / max(1, o.get("cost") or 1))))
         override = os.path.exists(os.path.join(self.bridge, "control", "operator_override"))
         bought, craft_for, notes = [], None, []
-        gates = {"eggs": False, "draw": False}
+        gates = {"eggs": False}
         for o in rank:
             k = o.get("kind")
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
@@ -1110,9 +1110,9 @@ class Supervisor:
             o["décision"] = "acheté" if r == "ok" else f"achat raté : {r}"[:100]
             if r == "ok":
                 bought.append(o)
-        # tirages et œufs : DVM les fait à la base, seulement si l'espérance est rentable (plafond 10 %/h de DVM.canSpend)
+        # œufs : DVM les fait à la base, seulement si l'espérance est rentable ; tirages de charms : jamais par petits paquets, par lots décidés au simulateur
         try:
-            self.cdp.eval(f"(window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = {RESERVE if gates['draw'] else 0}, "
+            self.cdp.eval(f"(window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = 0, "
                           f"window.DVM.enchMax = 20, 'ok')")
         except Exception:
             pass
@@ -1148,9 +1148,11 @@ class Supervisor:
             hatch = int(m.group(1)) if m else 0
         if pb is None or pb - hatch > PAYBACK_H:
             return "pas rentable (espérance)"
+        if k == "tirage":      # 24/12 : 30 charms par passage, 45 s de table à chaque tour ; le temps perdu coûte 10 à 15 fois le prix du charm
+            return "par lots seulement (dvm_lot, taille choisie au simulateur) : le temps de table n'est pas dans ce remboursement"
         if override:
             return "consigne d'opérateur en cours : pas d'achat"
-        gates["eggs" if k == "oeuf" else "draw"] = True
+        gates["eggs"] = True
         return ("autorisé : DVM achète au passage à la base" if not why else "autorisé, en attente : " + str(why)[:70])
 
     def write_spend_report(self, rec, rank, last, notes):
