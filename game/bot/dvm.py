@@ -748,9 +748,10 @@ class Supervisor:
         try:
             d = os.path.join(self.bridge, "outbox")
             os.makedirs(d, exist_ok=True)
-            t, n = time.strftime("%Y%m%dT%H%M%S"), int(time.time() * 1000) % 1000
-            while os.path.exists(p := os.path.join(d, f"{t}-bot{n:03d}.json")):      # deux messages dans la même milliseconde : le second effaçait le premier
-                n += 1
+            # heure lue une seule fois : à cheval sur deux secondes, un message passait avant le précédent ; même milliseconde : la suivante
+            ms = int(time.time() * 1000)
+            while os.path.exists(p := os.path.join(d, f"{time.strftime('%Y%m%dT%H%M%S', time.localtime(ms // 1000))}-bot{ms % 1000:03d}.json")):
+                ms += 1
             with open(p + ".tmp", "w", encoding="utf-8") as f:
                 json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "text": text}, f, ensure_ascii=False)
             os.replace(p + ".tmp", p)

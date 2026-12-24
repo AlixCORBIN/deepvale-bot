@@ -1181,3 +1181,12 @@ def test_reinjection_page_figee_second_essai(monkeypatch):
     with pytest.raises(RuntimeError):          # une vraie erreur remonte tout de suite, sans second essai
         sup.start_patient("Obsidian Shelf")
     assert len(vus) == 3
+
+
+def test_messages_dans_l_ordre_au_changement_de_seconde(monkeypatch):
+    # 24/12 : même milliseconde en fin de seconde, le second message était classé avant le premier
+    sup, _, d = make([])
+    monkeypatch.setattr(dvm.time, "time", lambda: 1798146599.999)
+    for k in range(3):
+        sup.notify(f"m{k}")
+    assert _messages(d) == ["m0", "m1", "m2"]
