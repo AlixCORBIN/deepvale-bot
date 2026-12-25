@@ -32,6 +32,7 @@ services:
       - ${DEEPVALE_RUNTIME:-./runtime}/bridge:/bridge
       # Journal chat dédié (CHAT, CHAT_SENT, CHAT_REFUSED) pour deepvale-chat, qui monte ce dossier en lecture.
       - ${DEEPVALE_RUNTIME:-./runtime}/chat_in:/chat_in:rw
+      - ${DEEPVALE_RUNTIME:-./runtime}/bilan:/bilan:rw          # bilan final, généré par run_bot.sh une fois l'objectif atteint
       - ./game/bot:/app/bot:ro
       - ./guard:/opt/guard:ro
       - ./tools:/app/tools:ro

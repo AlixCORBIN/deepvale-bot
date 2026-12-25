@@ -31,3 +31,13 @@ def test_erreur_si_le_bot_est_muet_ou_illisible(tmp_path):
     assert status.check(T, str(tmp_path / "absent"))[0] == 503
     (tmp_path / "s.json").write_text("{")
     assert status.check(T, str(tmp_path / "s.json"))[0] == 503
+
+
+def test_objectif_atteint_meme_bot_arrete(tmp_path):
+    assert run(tmp_path, ts=T - 90000, cut="goal") == (503, "ERREUR : Objectif 5 milliards atteint")
+
+
+def test_grande_depense_pas_d_alerte(tmp_path):
+    assert run(tmp_path, mined=T - 9000, goal="depense") == (200, "OK : objectif atteint, grande dépense en cours")
+    assert run(tmp_path, ts=T - 900, goal="depense")[0] == 503      # mais un bot muet alerte toujours
+    assert run(tmp_path, mined=T - 9000, goal="veille")[0] == 503

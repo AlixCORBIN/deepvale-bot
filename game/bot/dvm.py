@@ -23,7 +23,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-106"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-107"   # doit égaler D.version dans guard/dvm/dvm.js
 START_S, START_RETRY_S = 90, 10     # démarrage du mode argent : délai de réponse de la page, attente avant le second essai
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
@@ -187,6 +187,15 @@ class CDP:
 CGROUP = "/sys/fs/cgroup"
 
 
+def mem_share():
+    """Part de la mémoire du conteneur utilisée (cgroup), 0 si elle est illisible."""
+    try:
+        cur, mx = (open(os.path.join(CGROUP, "memory." + n)).read().strip() for n in ("current", "max"))
+        return int(cur) / int(mx)
+    except (OSError, ValueError, ZeroDivisionError):
+        return 0.0
+
+
 def kill_browser():
     """Arrête proprement le processus principal de Chromium (SIGTERM) ; session.sh le relance (keep) avec le même
     profil. Rien d'autre n'est touché."""
@@ -245,6 +254,7 @@ class Supervisor:
         self.admin_seen, self.t_mine, self.mine = {}, 0.0, None
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
+        self.hours_left = None          # heures avant l'objectif du classement (goal.py, branché par bot.py)
         self.net_live = lambda: False   # lecture des trames du serveur active (branché par bot.py)
         self.act_key, self.t_act, self.t_idle, self.idle_n = None, time.time(), 0.0, 0
         self.net_err, self.t_err = "", 0.0
@@ -354,11 +364,7 @@ class Supervisor:
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
                       f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.payback = {PAYBACK_RAW_S}, "
                       f"window.DVM.goal = {J(self.goal)}, 'ok')")
-        for k, v in list(self.settings.items()):      # nos réglages d'abord (ils gagnent sur ceux du navigateur)
-            try:
-                self.cdp.eval(build("dvm_set", [k] + v))
-            except ValueError:
-                self.settings.pop(k, None)
+        self.apply_settings()
         self.load_learned(field)
         self.sync_banned(force=True)
         if self.money:
@@ -371,6 +377,24 @@ class Supervisor:
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
         self.event("DVM_START", field=field)
+
+    def apply_settings(self):
+        for k, v in list(self.settings.items()):      # nos réglages d'abord (ils gagnent sur ceux du navigateur)
+            try:
+                self.cdp.eval(build("dvm_set", [k] + v))
+            except ValueError:
+                self.settings.pop(k, None)
+
+    def prepare(self):
+        """Étapes finales (goal.py) : macro présente avec ses réglages et ses mesures, sans rien lancer (jamais de minage)."""
+        if self.cdp.eval("window.DVM && window.DVM.version || ''") == self.want:
+            return
+        self.ensure()
+        field = self.field if self.field_ok(self.field) else self.safe_field()
+        self.cdp.eval(f"(window.DVM.field = {json.dumps(field)}, 'ok')")
+        self.apply_settings()
+        self.load_learned(field)
+        self.cdp.eval("(window.DVM.money(true), 'ok')", timeout=START_S)
 
     def unban(self, fid):
         """Rend un champ interdit après un retrait. Seule Alix le décide : accepté pendant le traitement d'un de ses messages
@@ -631,11 +655,11 @@ class Supervisor:
         self.resume = {"field": self.field if self.field_ok(self.field, now) else self.safe_field(), "since": now, "why": why}
         self.t_resume_try, self.t_act = 0.0, now
 
-    def mine_state(self, cut=None, now=None):
+    def mine_state(self, cut=None, now=None, goal=None, force=False):
         """bridge/status/mine_state.json, toutes les 20 s, pour la page d'état surveillée de l'extérieur (status/status.py) :
-        heure du dernier cristal miné, et coupure en cours. Ni texte du chat, ni pseudo, ni argent."""
+        heure du dernier cristal miné, coupure en cours, étape finale (goal.py). Ni texte du chat, ni pseudo, ni argent."""
         now = now or time.time()
-        if now - self.t_mine < 20:
+        if now - self.t_mine < 20 and not force:
             return
         self.t_mine = now
         p = os.path.join(self.bridge, "status", "mine_state.json")
@@ -658,7 +682,7 @@ class Supervisor:
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut}, f)
+                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut, "goal": goal}, f)
             os.replace(p + ".tmp", p)
         except OSError as e:
             self.log(f"page d'état : {e}")
@@ -1076,15 +1100,18 @@ class Supervisor:
         rank = sorted(opts, key=lambda o: (0 if o.get("unlock") else 1,
                                            -((o.get("gain_h") or 0) / max(1, o.get("cost") or 1))))
         override = os.path.exists(os.path.join(self.bridge, "control", "operator_override"))
+        # objectif (Alix, 25/12) : plus d'achat ni d'œuf qui ne serait pas remboursé avant les 5 milliards, déblocages compris
+        left = self.hours_left(d.get("coinsAll"), (last or {}).get("real_h_since_last")) if self.hours_left else None
+        horizon = PAYBACK_H if left is None else min(PAYBACK_H, left)
         bought, craft_for, notes = [], None, []
         gates = {"eggs": False}
         for o in rank:
             k = o.get("kind")
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
-                o["décision"] = self.spend_special(o, gates, override)
+                o["décision"] = self.spend_special(o, gates, override, left)
                 continue
-            pb_max = PAYBACK_H          # règle d'autonomie du 22/12 : remboursé en moins de 24 h au gain prudent
-            if not (o.get("unlock") or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
+            pb_max = horizon            # règle d'autonomie du 22/12 : remboursé en moins de 24 h au gain prudent
+            if not (o.get("unlock") and left is None or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
                 o["décision"] = "pas rentable"
                 continue
             miss = o.get("missing") or []
@@ -1127,7 +1154,7 @@ class Supervisor:
         # œufs : DVM les fait à la base, seulement si l'espérance est rentable ; tirages de charms : jamais par petits paquets, par lots décidés au simulateur
         try:
             self.cdp.eval(f"(window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = 0, "
-                          f"window.DVM.enchMax = 20, 'ok')")
+                          f"window.DVM.enchMax = 20, window.DVM.payback = {int(horizon * 3600 * 0.6)}, 'ok')")
         except Exception:
             pass
         rec = {"t": now, "ts": time.strftime("%Y-%m-%d %H:%M"), "coins": d.get("coins"), "coinsAll": d.get("coinsAll"),
@@ -1144,7 +1171,7 @@ class Supervisor:
         self.event("SPEND_ROUTINE", bought=rec["bought"], craft_for=craft_for, real_h=real, coins=d.get("coins"))
 
     @staticmethod
-    def spend_special(o, gates, override):
+    def spend_special(o, gates, override, left=None):
         """Multiplicateurs à espérance (règle d'Alix du 18/12) : décision sans achat direct."""
         k, why, pb = o.get("kind"), o.get("why"), o.get("payback_h")
         if k == "erreur":
@@ -1160,7 +1187,7 @@ class Supervisor:
             import re as _re
             m = _re.search(r"couvaison (\d+) h", str(o.get("name")))
             hatch = int(m.group(1)) if m else 0
-        if pb is None or pb - hatch > PAYBACK_H:
+        if pb is None or pb - hatch > PAYBACK_H or left is not None and pb > left:
             return "pas rentable (espérance)"
         if k == "tirage":      # 24/12 : 30 charms par passage, 45 s de table à chaque tour ; le temps perdu coûte 10 à 15 fois le prix du charm
             return "par lots seulement (dvm_lot, taille choisie au simulateur) : le temps de table n'est pas dans ce remboursement"

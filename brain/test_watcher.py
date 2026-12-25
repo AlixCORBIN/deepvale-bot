@@ -286,3 +286,44 @@ def test_send_cmd_refuse_si_la_session_est_revenue(tmp_path):
     os.utime(hb, (old, old))
     assert go() == 0
     assert (b / "cmd.txt").read_text() == "resume\n" * 3
+
+
+def off(tmp_path, monkeypatch, name="BRAIN_OFF"):
+    x, b = make(tmp_path, monkeypatch)
+    (b / "control").mkdir(exist_ok=True)
+    (b / "control" / name).write_text("")
+    (b / "inbox" / "done").mkdir(exist_ok=True)
+    monkeypatch.setattr(x, "run", lambda *a: (_ for _ in ()).throw(AssertionError("réveil alors que l'IA est coupée")))
+    said = []
+    monkeypatch.setattr(w, "notify", said.append)
+    return x, b, said
+
+
+def test_ia_coupee_ni_reveil_ni_relais(tmp_path, monkeypatch):
+    for i, name in enumerate(("BRAIN_OFF", "GOAL_REACHED")):
+        x, b, said = off(tmp_path / str(i), monkeypatch, name)       # session muette : c'était le cas du relais
+        with open(b / "events.log", "a") as f:
+            f.write(json.dumps({"type": "NEED_HUMAN", "data": {}}) + "\n")
+        for _ in range(3):
+            x.step()
+        assert not x.pending and not x.history
+
+
+def test_ia_coupee_reprends_le_minage(tmp_path, monkeypatch):
+    x, b, said = off(tmp_path, monkeypatch)
+    stop = b / "control" / "admin_stop"
+    stop.write_text("{}")
+    (b / "inbox" / "1.json").write_text(json.dumps({"id": "1", "text": "salut, ça donne quoi ?"}))
+    x.step()
+    assert stop.exists() and "IA est coupée" in said[-1] and (b / "inbox" / "done" / "1.json").exists()
+    (b / "inbox" / "2.json").write_text(json.dumps({"id": "2", "text": "Reprends le minage."}))
+    x.step()
+    assert not stop.exists() and "Coupure levée" in said[-1]
+
+
+def test_objectif_atteint_un_message_ne_relance_rien(tmp_path, monkeypatch):
+    x, b, said = off(tmp_path, monkeypatch, "GOAL_REACHED")
+    (b / "control" / "admin_stop").write_text("{}")
+    (b / "inbox" / "1.json").write_text(json.dumps({"id": "1", "text": "reprends le minage"}))
+    x.step()
+    assert (b / "control" / "GOAL_REACHED").exists() and (b / "control" / "admin_stop").exists() and "GOAL_REACHED" in said[-1]

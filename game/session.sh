@@ -45,6 +45,8 @@ keep novnc websockify --web /usr/share/novnc 0.0.0.0:6080 127.0.0.1:5900 &
 CHROME=$(find /ms-playwright -type f -name chrome -path '*chrome-linux*' ! -path '*headless*' | head -1)
 [ -x "$CHROME" ] || { log "Chromium introuvable"; exit 1; }
 start_chrome() {
+  # Objectif du classement atteint : le jeu ne se rouvre plus tant qu'Alix n'a pas supprimé GOAL_REACHED.
+  while [ -e "${BRIDGE_DIR:-/bridge}/control/GOAL_REACHED" ]; do sleep 30; done
   # Verrous d'un ancien conteneur (autre nom d'hôte) et bandeau « restaurer » après un arrêt brutal.
   rm -f "$PROFILE"/Singleton*
   [ -f "$PROFILE/Default/Preferences" ] && \

@@ -28,6 +28,7 @@ import input as inp  # noqa: E402
 import chatparse  # noqa: E402
 import chatgate  # noqa: E402  (guard/, lecture seule)
 import dvm  # noqa: E402
+import goal  # noqa: E402
 import progress  # noqa: E402
 import netwatch  # noqa: E402
 import novelty  # noqa: E402
@@ -176,6 +177,9 @@ class Bot:
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
         self.dvm.net_live = lambda: self.net is not None and self.net.live()
+        # objectif du classement (Alix, 25/12) : à 5 milliards, vente, dépense, GOAL_REACHED, bilan, sans IA (goal.py)
+        self.goal = goal.Goal(self.dvm, BRIDGE, event, log, kill=dvm.kill_browser, mem=dvm.mem_share)
+        self.dvm.hours_left = self.goal.hours_left
         # progress.json (format v2, COORDINATION.md) : fil indépendant, données exactes du client, pause et DVM compris.
         self.progress = progress.ProgressWriter(dvm.CDP(), BRIDGE, log)
         self.progress.start()
@@ -1263,16 +1267,48 @@ class Bot:
                 pass
             self.set_state("IDLE")
 
+    def goal_tick(self):
+        """Étapes finales de l'objectif : ni minage, ni reprise automatique, ni routine. Un avertissement ou une expulsion coupe aussi la dépense."""
+        why, self.admin_why = self.admin_why or self.dvm.gone_check(force=True), None
+        if why:
+            why = why if isinstance(why, dict) else {"why": why}
+            self.dvm.admin_stop(why["why"], doubt=bool(why.get("doubt")))
+        cut = "avertissement, expulsion ou demande d'un admin" if self.dvm.admin_stopped() else None
+        try:
+            there = self.goal.step(cut=cut, paused=self.paused)
+        except Exception as e:                  # l'heure limite est vérifiée en tête de step : une erreur ne bloque jamais l'arrêt
+            log(f"objectif : {type(e).__name__} {e}")
+            time.sleep(5)
+            return
+        self.dvm.mine_state(goal=self.goal.s["phase"])
+        img = self.grab()
+        if there:
+            self.opchat_tick(img)
+            if self.in_game(img):
+                self.was_in_game = True
+                self.chat_tick(img)
+        elif not self.paused:
+            self.handle_menus(img)              # navigateur relancé : retour en jeu par les menus, rien d'autre
+        if time.time() - self._status_t > 2:
+            self.write_status()
+        time.sleep(1)
+
     def tick(self):
         self.read_commands()
+        self.goal.sample()
         if stop_requested():
             if self.dvm.active:
                 self.dvm.stop("STOP")
+            elif self.goal.running():
+                self.goal.js_stop()
             if not self.paused:
                 self.pause("STOP")
             self.dvm.idle_check(stopped=True)
             self.dvm.mine_state(cut="stop")
             time.sleep(2)
+            return
+        if self.goal.running() or self.goal.watch():
+            self.goal_tick()
             return
         if self.guard_tick():
             return
@@ -1382,6 +1418,9 @@ class Bot:
 
 def main():
     os.makedirs(BRIDGE, exist_ok=True)
+    if goal.reached(BRIDGE):                   # objectif atteint : rien ne repart tant qu'Alix n'a pas retiré le fichier (voir run_bot.sh)
+        print("GOAL_REACHED : pause définitive", flush=True)
+        return
     bot = Bot()
     event("STARTED", version=bot.version)
     if os.path.exists(Bot.PAUSE_FLAG):

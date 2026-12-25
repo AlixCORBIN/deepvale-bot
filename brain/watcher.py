@@ -164,8 +164,31 @@ def usage_limit(path):
     return reset if hit else None
 
 
+def goal_reached():
+    """Objectif du classement atteint : pause définitive, seule Alix supprime le fichier."""
+    return os.path.exists(os.path.join(BRIDGE, "control", "GOAL_REACHED"))
+
+
 def brain_off():
-    return any(os.path.exists(os.path.join(BRIDGE, p)) for p in ("BRAIN_OFF", "control/BRAIN_OFF"))
+    return goal_reached() or any(os.path.exists(os.path.join(BRIDGE, p)) for p in ("BRAIN_OFF", "control/BRAIN_OFF"))
+
+
+LIFT_RE = re.compile(r"^\W*reprends? le minage\W*$", re.I)
+
+
+def answer_off(text):
+    """Brain coupé (Alix, 25/12 : zéro IA) : réponse toute faite. Seul « reprends le minage » agit, il retire admin_stop et rien d'autre."""
+    if goal_reached():
+        return "Objectif atteint : tout est en pause définitive. Pour relancer : supprime bridge/control/GOAL_REACHED (et bridge/control/BRAIN_OFF pour l'IA)."
+    p = os.path.join(BRIDGE, "control", "admin_stop")
+    if LIFT_RE.match(text):
+        if not os.path.exists(p):
+            return "Aucune coupure admin en cours : le bot tourne déjà, je n'ai rien changé."
+        os.remove(p)
+        append_event("ADMIN_STOP_REMOVED", by="message d'Alix, sans IA")
+        return "Coupure levée : le minage repart seul dans la minute."
+    return ("Message reçu, mais l'IA est coupée jusqu'aux 5 milliards : personne ne le lira. Ce qui marche sans elle : « reprends le minage » après "
+            "une coupure admin, et le fichier bridge/control/STOP pour arrêter. Pour réveiller l'IA : supprime bridge/control/BRAIN_OFF.")
 
 
 class Tail:
@@ -319,6 +342,13 @@ class Watcher:
             except (OSError, ValueError):
                 continue
             append_event("OPERATOR_MESSAGE", id=mid, text=text[:200])
+            if brain_off():
+                notify(answer_off(text))
+                try:
+                    os.replace(os.path.join(INBOX, n), os.path.join(INBOX, "done", n))
+                except OSError:
+                    pass
+                continue
             ev = {"ts": now_iso(), "type": "OPERATOR_MESSAGE", "data": {"id": mid, "text": text}}
             self.add(ev)
             self.inbox_batch.append(n)
@@ -495,6 +525,9 @@ class Watcher:
         self.poll_inbox()
         self.poll_status()
         t = time.time()
+        if brain_off():                   # zéro IA : ni réveil, ni relais, et rien ne s'accumule pour le jour où le fichier est retiré
+            self.pending, self.first_pending = [], None
+            return
         self.poll_relay(t)
         # Les ordinaires qui attendent depuis plus d'une heure sont abandonnés (la situation a changé).
         keep = []

@@ -11,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 PATH = os.environ.get("STATE_FILE", "/status/mine_state.json")
 MAX_IDLE = int(os.environ.get("MAX_IDLE_S", "900"))
 MAX_SILENCE = int(os.environ.get("MAX_SILENCE_S", "180"))
+STEPS = {"arret": "fin de la dernière vente", "vente": "vente du sac", "depense": "grande dépense en cours", "fin": "arrêt en cours"}
 CUTS = {"admin": "minage coupé par la règle admin, en attente d'Alix", "stop": "arrêt demandé (STOP)"}
 
 
@@ -28,10 +29,14 @@ def check(now=None, path=PATH):
         ts, mined, cut = float(d["ts"]), float(d["mined"]), d.get("cut")
     except (OSError, ValueError, KeyError, TypeError):
         return 503, "ERREUR : état du bot illisible"
+    if cut == "goal":                    # avant le silence : le bot est arrêté pour de bon, le fichier ne bouge plus
+        return 503, "ERREUR : Objectif 5 milliards atteint"
     if now - ts > MAX_SILENCE:
         return 503, f"ERREUR : le bot ne répond plus depuis {ago(now - ts)}"
     if cut:
         return 503, "ERREUR : " + CUTS.get(cut, "minage coupé")
+    if d.get("goal") in STEPS:
+        return 200, "OK : objectif atteint, " + STEPS[d["goal"]]
     if now - mined > MAX_IDLE:
         return 503, "ERREUR : rien miné depuis " + (ago(now - mined) if mined else "le démarrage")
     return 200, f"OK : ça mine, dernier cristal il y a {ago(now - mined)}"
