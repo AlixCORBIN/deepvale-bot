@@ -164,31 +164,26 @@ def usage_limit(path):
     return reset if hit else None
 
 
-def goal_reached():
-    """Objectif du classement atteint : pause définitive, seule Alix supprime le fichier."""
-    return os.path.exists(os.path.join(BRIDGE, "control", "GOAL_REACHED"))
-
-
 def brain_off():
-    return goal_reached() or any(os.path.exists(os.path.join(BRIDGE, p)) for p in ("BRAIN_OFF", "control/BRAIN_OFF"))
+    return any(os.path.exists(os.path.join(BRIDGE, p)) for p in ("BRAIN_OFF", "control/BRAIN_OFF"))
 
 
 LIFT_RE = re.compile(r"^\W*reprends? le minage\W*$", re.I)
 
 
 def answer_off(text):
-    """Brain coupé (Alix, 25/12 : zéro IA) : réponse toute faite. Seul « reprends le minage » agit, il retire admin_stop et rien d'autre."""
-    if goal_reached():
-        return "Objectif atteint : tout est en pause définitive. Pour relancer : supprime bridge/control/GOAL_REACHED (et bridge/control/BRAIN_OFF pour l'IA)."
-    p = os.path.join(BRIDGE, "control", "admin_stop")
+    """Brain coupé (Alix, 25/12 : zéro IA) : réponse toute faite. Seul « reprends le minage » agit : il retire admin_stop et
+    relances_epuisees, et rien d'autre."""
+    ps = [p for p in (os.path.join(BRIDGE, "control", n) for n in ("admin_stop", "relances_epuisees")) if os.path.exists(p)]
     if LIFT_RE.match(text):
-        if not os.path.exists(p):
-            return "Aucune coupure admin en cours : le bot tourne déjà, je n'ai rien changé."
-        os.remove(p)
-        append_event("ADMIN_STOP_REMOVED", by="message d'Alix, sans IA")
+        if not ps:
+            return "Aucune coupure en cours : je n'ai rien changé."
+        for p in ps:
+            os.remove(p)
+        append_event("ADMIN_STOP_REMOVED", by="message d'Alix, sans IA", files=[os.path.basename(p) for p in ps])
         return "Coupure levée : le minage repart seul dans la minute."
-    return ("Message reçu, mais l'IA est coupée jusqu'aux 5 milliards : personne ne le lira. Ce qui marche sans elle : « reprends le minage » après "
-            "une coupure admin, et le fichier bridge/control/STOP pour arrêter. Pour réveiller l'IA : supprime bridge/control/BRAIN_OFF.")
+    return ("Message reçu, mais l'IA est coupée : personne ne le lira. Ce qui marche sans elle : « reprends le minage » après "
+            "une coupure admin ou cinq relances ratées, et le fichier bridge/control/STOP pour arrêter. Pour réveiller l'IA : supprime bridge/control/BRAIN_OFF.")
 
 
 class Tail:

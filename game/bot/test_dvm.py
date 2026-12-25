@@ -823,7 +823,7 @@ def test_etat_du_minage_pour_la_surveillance():
     sup.cdp.eval = lambda js, **k: next(vals)
     t = 5_000_000.0
     sup.mine_state(now=t)
-    assert lire() == {"ts": t, "mined": 0.0, "n": 100, "cut": None, "goal": None}
+    assert lire() == {"ts": t, "mined": 0.0, "n": 100, "cut": None, "goal": None, "hit": None, "since": None}
     sup.mine_state(now=t + 5)                                # trop tôt : rien
     sup.mine_state(now=t + 30)
     assert lire()["mined"] == 0.0
@@ -831,11 +831,11 @@ def test_etat_du_minage_pour_la_surveillance():
     assert lire()["mined"] == t + 60
     sup.admin_stop("x")
     sup.mine_state(now=t + 90)                               # page illisible : l'heure du dernier cristal reste
-    assert lire() == {"ts": t + 90, "mined": t + 60, "n": 250, "cut": "admin", "goal": None}
+    assert lire() == {"ts": t + 90, "mined": t + 60, "n": 250, "cut": "admin", "goal": None, "hit": None, "since": None}
     sup2 = dvm.Supervisor(d, lambda k, **kw: None, lambda m: None, cdp=FakeCDP([]))
     sup2.cdp.eval = lambda js, **k: 250
     sup2.mine_state(cut="stop", now=t + 120)                 # après un redémarrage : rien n'est oublié
-    assert lire() == {"ts": t + 120, "mined": t + 60, "n": 250, "cut": "stop", "goal": None}
+    assert lire() == {"ts": t + 120, "mined": t + 60, "n": 250, "cut": "stop", "goal": None, "hit": None, "since": None}
 
 
 def test_expulsion_vue_une_seule_fois():
@@ -891,6 +891,76 @@ def test_relance_puis_navigateur_au_deuxieme_echec(monkeypatch):
     sup.relaunch("DVM arrêté")
     assert kills == [1] and len(starts) == 1 and sup.resume["field"] == "Quartz Ring"
     assert [k for k, _ in evs].count("AUTO_RESUME") == 2 and len(_messages(d)) == 1
+
+
+def _stuck(monkeypatch):
+    """Bot en jeu où rien ne bouge plus ; relance sans effet."""
+    sup, evs, d = make([])
+    sup.cdp.eval = lambda js, **k: "1,1,1,0"
+    kills = []
+    monkeypatch.setattr(dvm, "kill_browser", lambda: kills.append(1))
+    monkeypatch.setattr(sup, "start", lambda f: None)
+    monkeypatch.setattr(sup, "go_home", lambda: None)
+    sup.active, sup.act_key, sup.t_act = True, "1,1,1,0", 1000.0
+    return sup, evs, d, kills
+
+
+def _run(sup, t, end, step=10):
+    n = 0
+    while t < end:
+        t += step
+        if not sup.given_up() and sup.idle_check(now=t):
+            sup.relaunch("rien miné", now=t)
+            n += 1
+    return n
+
+
+def test_cinq_relances_sans_effet_puis_plus_rien(monkeypatch):
+    sup, evs, d, kills = _stuck(monkeypatch)
+    t = []
+    ev0 = sup.relaunch
+    monkeypatch.setattr(sup, "relaunch", lambda why, now=None: (t.append(now), ev0(why, now=now)))
+    _run(sup, 1000, 1000 + 86400)
+    kinds = [k for k, _ in evs]
+    assert kinds.count("AUTO_RESUME") == 5 and kinds.count("RELAUNCH_LIMIT") == 1 and len(t) == 6
+    assert [round((b - a) / 60) for a, b in zip([1000] + t, t)] == [10, 10, 20, 40, 60, 20]
+    assert sup.given_up() and not sup.active and sup.resume is None
+    sup.ask_resume("x")
+    assert sup.resume is None                                # rien ne repart sans accord
+    sup.t_mine = 0
+    sup.mine_state(now=1e5)
+    assert json.load(open(os.path.join(d, "status", "mine_state.json")))["cut"] == "relances"
+    assert _messages(d)[-1].startswith("J'ARRÊTE D'ESSAYER")
+    sup.allow_relaunch()
+    sup.ask_resume("relances rendues par Alix")
+    assert not sup.given_up() and sup.resume and sup.idle_n == 0
+
+
+def test_relances_ratees_comptees_meme_apres_un_redemarrage(monkeypatch):
+    sup, evs, d, _ = _stuck(monkeypatch)
+    _run(sup, 1000, 1000 + 3 * 600 + 600 + 60)
+    n = sup.idle_n
+    assert n >= 2
+    sup2 = dvm.Supervisor(d, lambda k, **kw: None, lambda m: None, cdp=FakeCDP([]))
+    assert sup2.idle_n == n
+    keys = iter(["1,1,1,5,0", "1,1,0,0,0", "2,1,0,0,0"])     # page neuve (compteurs de DVM à zéro), puis le minage revient
+    sup2.cdp.eval = lambda js, **k: next(keys)
+    sup2.active = True
+    sup2.idle_check(now=time.time())
+    sup2.idle_check(now=time.time() + 40)
+    assert sup2.idle_n == n
+    sup2.idle_check(now=time.time() + 80)
+    assert sup2.idle_n == 0 and dvm.Supervisor(d, lambda k, **kw: None, lambda m: None, cdp=FakeCDP([])).idle_n == 0
+
+
+def test_coupure_du_jeu_ne_compte_pas_comme_relance(monkeypatch):
+    sup, evs, d, kills = _stuck(monkeypatch)
+    sup.server_up = lambda: False
+    assert _run(sup, 1000, 1000 + 2 * 86400) == 0 and sup.idle_n == 0 and not sup.given_up()       # deux jours de panne
+    sup.server_up = lambda: True
+    assert _run(sup, 1000 + 2 * 86400, 1000 + 2 * 86400 + 130) == 1 and kills == [1]                # de retour : page neuve dans les 2 min
+    kinds = [k for k, _ in evs]
+    assert kinds.count("GAME_DOWN") == 1 and kinds.count("GAME_BACK") == 1 and sup.resume["field"]
 
 
 def test_tick_verifie_stop_puis_admin_avant_de_jouer():

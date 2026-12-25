@@ -17,13 +17,14 @@ import time
 import urllib.request
 
 import adminmsg
+import longrun
 
 try:
     import websocket
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-107"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-108"   # doit égaler D.version dans guard/dvm/dvm.js
 START_S, START_RETRY_S = 90, 10     # démarrage du mode argent : délai de réponse de la page, attente avant le second essai
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
@@ -69,6 +70,11 @@ LOSS_MAX, LOSS_WINDOW_S, LOSS_REST_S = 0.05, 3600, 3600
 # Point 4 (Alix, 22/12) : avertissement, expulsion ou message d'un admin -> minage coupé, Alix prévenue, pas de reprise seule.
 GONE_RE = re.compile(r"BANNED|KICKED", re.I)
 IDLE_S = 600                 # point 5 : rien miné, vendu ou fabriqué par DVM depuis 10 min -> relance
+# Cinq relances de suite sans effet : le bot n'essaie plus (Alix, 25/12). Attente avant chacune, puis avant d'abandonner ; elles s'espacent
+# pour laisser passer une longue panne. Site du jeu injoignable : on attend qu'il revienne, sans compter de relance.
+IDLE_WAITS = (IDLE_S, IDLE_S, 1200, 2400, 3600, 1200)
+RELAUNCH_MAX = len(IDLE_WAITS) - 1
+AFTER_PAYBACK_H = 72         # après les 5 milliards : achats remboursés en moins de 72 h, plus de tirages
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
 
@@ -255,12 +261,17 @@ class Supervisor:
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
         self.hours_left = None          # heures avant l'objectif du classement (goal.py, branché par bot.py)
+        self.after_goal = lambda: False # grande dépense faite (goal.py) : règles d'achat d'après l'objectif
+        self.marks = lambda: {}         # étape de l'objectif, pour la page d'état
+        self.server_up = longrun.server_up
+        self.down, self.paybacks = False, {}
         self.net_live = lambda: False   # lecture des trames du serveur active (branché par bot.py)
-        self.act_key, self.t_act, self.t_idle, self.idle_n = None, time.time(), 0.0, 0
+        self.act_key, self.t_act, self.t_idle = None, time.time(), 0.0
         self.net_err, self.t_err = "", 0.0
         self.goal = None                # achat visé (dvm_goal <id>) : matières gardées et préparées, achat automatique
         self.t_goal, self.t_watch, self._plan_seen = 0.0, 0.0, None
         self.watch = self._load_watch()
+        self.idle_n = self.watch["relances"]      # relances de suite sans effet : un redémarrage du bot ne remet pas le compte à zéro
         self.t_spend = time.time() - 3300   # routine dépenses : premier passage 5 min après le démarrage
         try:
             d = json.load(open(self.flag))
@@ -366,6 +377,8 @@ class Supervisor:
                       f"window.DVM.goal = {J(self.goal)}, 'ok')")
         self.apply_settings()
         self.load_learned(field)
+        if self.after_goal():
+            self.cdp.eval(f"(window.DVM.noDraw = true, window.DVM.eggs = false, window.DVM.enchAbove = 0, window.DVM.lot = 0, window.DVM.payback = {int(AFTER_PAYBACK_H * 3600 * 0.6)}, 'ok')")
         self.sync_banned(force=True)
         if self.money:
             only = self.money_hold["field"] if self.money_hold and self.field_ok(self.money_hold.get("field")) else None
@@ -535,6 +548,11 @@ class Supervisor:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except OSError as e:
             self.log(f"retrait non journalisé : {e}")
+        for name in ("losses.jsonl", "DEPENSES.md"):
+            try:
+                longrun.trim(os.path.join(self.bridge, name), 4_000_000, 2000)
+            except OSError as e:
+                self.log(f"archive {name} : {e}")
         self.event("SERVER_LOSS", **{k: v for k, v in rec.items() if k not in ("ts", "adj")})
         if field in TOLERATED:
             if lost <= LOSS_MAX * mined or self.bad_fields.get(field, 0) > now:
@@ -650,16 +668,45 @@ class Supervisor:
     def ask_resume(self, why, now=None):
         """Demande à DVM de repartir (« reprendre », coupure levée) : try_resume le fait au tick suivant, au lieu de l'ancienne boucle."""
         now = now or time.time()
-        if self.active or self.admin_stopped():
+        if self.active or self.admin_stopped() or self.given_up():
             return
         self.resume = {"field": self.field if self.field_ok(self.field, now) else self.safe_field(), "since": now, "why": why}
         self.t_resume_try, self.t_act = 0.0, now
+        self._save()                         # un redémarrage juste après ne perd pas la reprise
 
-    def mine_state(self, cut=None, now=None, goal=None, force=False):
-        """bridge/status/mine_state.json, toutes les 20 s, pour la page d'état surveillée de l'extérieur (status/status.py) :
-        heure du dernier cristal miné, coupure en cours, étape finale (goal.py). Ni texte du chat, ni pseudo, ni argent."""
+    def given_up_path(self):
+        return os.path.join(self.bridge, "control", "relances_epuisees")
+
+    def given_up(self):
+        return os.path.exists(self.given_up_path())
+
+    def allow_relaunch(self):
+        """Accord d'Alix : les relances repartent de zéro."""
+        try:
+            os.remove(self.given_up_path())
+        except OSError:
+            pass
+        self._count_relaunch(0)
+
+    def give_up(self, why, now=None):
+        """Cinq relances de suite sans effet : plus aucun essai, page d'état en erreur, jusqu'à l'accord d'Alix (fichier retiré)."""
+        if self.given_up():
+            return
+        os.makedirs(os.path.dirname(self.given_up_path()), exist_ok=True)
+        with open(self.given_up_path(), "w", encoding="utf-8") as f:
+            json.dump({"ts": time.strftime("%Y-%m-%dT%H:%M:%S"), "why": why, "relances": self.idle_n}, f, ensure_ascii=False)
+        self.stop(reason="relances épuisées")
+        self.resume = None
+        self._save()
+        self.event("RELAUNCH_LIMIT", n=self.idle_n, why=why)
+        self.notify(f"J'ARRÊTE D'ESSAYER : {self.idle_n} relances de suite sans effet ({why}). La page d'état reste en erreur. Quand le problème est réglé, "
+                    "écris « reprends le minage », ou supprime bridge/control/relances_epuisees.")
+
+    def mine_state(self, cut=None, now=None):
+        """bridge/status/mine_state.json, toutes les 20 s, pour la page d'état surveillée de l'extérieur (status/status.py) : heure du dernier
+        cristal miné, coupure en cours, étape de l'objectif, son heure et celle de la reprise. Ni texte du chat, ni pseudo, ni argent."""
         now = now or time.time()
-        if now - self.t_mine < 20 and not force:
+        if now - self.t_mine < 20:
             return
         self.t_mine = now
         p = os.path.join(self.bridge, "status", "mine_state.json")
@@ -678,11 +725,12 @@ class Supervisor:
             if self.mine[0] is not None and n > self.mine[0]:
                 self.mine[1] = now
             self.mine[0] = n
-        cut = cut or ("admin" if self.admin_stopped() else None)
+        cut = cut or ("admin" if self.admin_stopped() else "relances" if self.given_up() else None)
+        m = self.marks()
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut, "goal": goal}, f)
+                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut, "goal": m.get("goal"), "hit": m.get("hit"), "since": m.get("since")}, f)
             os.replace(p + ".tmp", p)
         except OSError as e:
             self.log(f"page d'état : {e}")
@@ -705,7 +753,8 @@ class Supervisor:
         """Rien miné, vendu ni fabriqué PAR DVM depuis 10 min, sans STOP ni coupure admin : True = relancer (voir relaunch)."""
         now = now or time.time()
         if stopped or self.admin_stopped():
-            self.t_act, self.idle_n = now, 0
+            self.t_act = now
+            self._count_relaunch(0)
             return False
         if now - self.t_idle < 30:
             return False
@@ -717,16 +766,37 @@ class Supervisor:
         except Exception:
             key = None
         if self.active and isinstance(key, str) and key and key != self.act_key:
-            if self.act_key is not None:
-                self.idle_n = 0
+            # relance réussie = quelque chose a augmenté ; une page neuve remet des compteurs de DVM à zéro, ce n'est pas un progrès
+            old, new = ([float(x or 0) for x in str(k or "").split(",")] for k in (self.act_key, key))
+            if self.act_key is not None and any(b > a for i, (a, b) in enumerate(zip(old, new)) if i != 2):
+                self._count_relaunch(0)
             self.act_key, self.t_act = key, now
-        return now - self.t_act >= IDLE_S
+        if now - self.t_act < IDLE_WAITS[min(self.idle_n, RELAUNCH_MAX)]:
+            return False
+        up = self.server_up()
+        if not up:                           # coupure du jeu : ce n'est pas une relance ratée, on attend son retour
+            if not self.down:
+                self.event("GAME_DOWN")
+            self.down, self.t_act = True, now - IDLE_WAITS[min(self.idle_n, RELAUNCH_MAX)] + 60
+        elif self.down:
+            self.event("GAME_BACK")
+        return up
+
+    def _count_relaunch(self, n):
+        if n != self.idle_n or n != self.watch["relances"]:
+            self.idle_n = self.watch["relances"] = n
+            self._save_watch()
 
     def relaunch(self, why, now=None):
         """Reprise automatique : DVM relancé depuis la Homestead ; page absente, ou deuxième essai de suite sans effet :
-        navigateur relancé, puis try_resume repart dès le retour en jeu. Un essai toutes les 10 min, un message par heure."""
+        navigateur relancé, puis try_resume repart dès le retour en jeu. Cinq essais de suite au plus (IDLE_WAITS), un message par heure."""
         now = now or time.time()
-        self.t_act, self.idle_n = now, self.idle_n + 1
+        if self.idle_n >= RELAUNCH_MAX:
+            self.give_up(why)
+            return
+        back, self.down = self.down, False   # retour d'une coupure du jeu : page neuve tout de suite
+        self.t_act = now
+        self._count_relaunch(self.idle_n + 1)
         field = self.field if self.field_ok(self.field, now) else self.safe_field()
         mins, how = IDLE_S // 60, "DVM relancé"
         if self.active:
@@ -736,14 +806,14 @@ class Supervisor:
         except Exception:
             live = False
         self.resume = {"field": field, "since": now, "why": "reprise automatique"}
-        if live and self.idle_n < 2:
+        if live and self.idle_n < 2 and not back:
             try:
                 self.go_home()
                 self.start(field)
                 self.resume = None
             except Exception as e:
                 how = f"relance ratée ({str(e)[:80]}), nouvel essai en cours"
-        elif self.idle_n >= 2:
+        elif self.idle_n >= 2 or back:
             kill_browser()
             how = "navigateur relancé, DVM repart au retour en jeu"
         else:
@@ -783,7 +853,7 @@ class Supervisor:
             self.log(f"message non déposé : {e}")
 
     def _load_watch(self):
-        base = {"sellLv": 0, "samples": [], "clk": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
+        base = {"sellLv": 0, "relances": 0, "samples": [], "clk": [], "mined": [], "losses": [], "recent": {}, "quests": {}, "goal": None, "alerts": {}, "day": {"quests": [], "buys": [], "coins": None, "t": None}, "report": None}
         try:
             d = json.load(open(os.path.join(self.bridge, "stall_state.json"), encoding="utf-8"))
             base.update({k: v for k, v in d.items() if k in base and isinstance(v, type(base[k]) if base[k] is not None else object)})
@@ -861,15 +931,10 @@ class Supervisor:
             self._alert(w, "clock", now, f"le jeu tourne au ralenti : {round(100 * v)} % de sa vitesse depuis 1 h (page trop lente : chantier/outils/profil.py).", speed=round(v, 2))
 
     def _history(self, st, total, pred, now, clk=None):
-        """Une ligne par minute dans gain_hist.jsonl (environ 12 jours gardés) : sert aux mesures avant/après et au simulateur."""
+        """Une ligne par minute dans gain_hist.jsonl (6 à 18 jours, le reste en archive) : sert aux mesures avant/après et au simulateur."""
         try:
             p = os.path.join(self.bridge, "gain_hist.jsonl")
-            if os.path.exists(p) and os.path.getsize(p) > 4_000_000:
-                with open(p, encoding="utf-8") as f:
-                    keep = f.readlines()[-9000:]
-                with open(p + ".tmp", "w", encoding="utf-8") as f:
-                    f.writelines(keep)
-                os.replace(p + ".tmp", p)
+            longrun.trim(p, 4_000_000, 9000)          # les anciennes lignes passent dans bridge/archives/, pour le bilan
             row = {"t": round(now), "ca": round(total), "pred": round(pred), "c": st.get("coins"), "f": st.get("field"), "ph": st.get("phase"),
                    "v": st.get("version"), "mode": st.get("mode"), "bf": sorted((st.get("buffs") or {}).keys()),
                    "tot": sum(b.get("n") or 0 for b in st.get("boost") or [] if b.get("id") == "totem" and (b.get("left") or 0) > 0)}
@@ -984,6 +1049,8 @@ class Supervisor:
             return
         if why == "déjà acheté":
             self.goal = None
+        elif why is None and self.after_goal() and not (self.paybacks.get(self.goal) or 1e9) <= AFTER_PAYBACK_H:
+            return                       # remboursement inconnu ou de plus de 72 h : la routine horaire tranchera
         elif why is None:
             if self.buy(self.goal) == "ok":
                 self.goal = None
@@ -1101,17 +1168,19 @@ class Supervisor:
                                            -((o.get("gain_h") or 0) / max(1, o.get("cost") or 1))))
         override = os.path.exists(os.path.join(self.bridge, "control", "operator_override"))
         # objectif (Alix, 25/12) : plus d'achat ni d'œuf qui ne serait pas remboursé avant les 5 milliards, déblocages compris
-        left = self.hours_left(d.get("coinsAll"), (last or {}).get("real_h_since_last")) if self.hours_left else None
-        horizon = PAYBACK_H if left is None else min(PAYBACK_H, left)
+        left, after = self.hours_left(d.get("coinsAll"), (last or {}).get("real_h_since_last")) if self.hours_left else None, self.after_goal()
+        # après (Alix, 25/12) : remboursé en moins de 72 h, déblocages compris, et plus aucun tirage (charms, œufs)
+        horizon = AFTER_PAYBACK_H if after else PAYBACK_H if left is None else min(PAYBACK_H, left)
+        self.paybacks = {o["id"]: o.get("payback_h") for o in opts}
         bought, craft_for, notes = [], None, []
         gates = {"eggs": False}
         for o in rank:
             k = o.get("kind")
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
-                o["décision"] = self.spend_special(o, gates, override, left)
+                o["décision"] = self.spend_special(o, gates, override, left, after)
                 continue
             pb_max = horizon            # règle d'autonomie du 22/12 : remboursé en moins de 24 h au gain prudent
-            if not (o.get("unlock") and left is None or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
+            if not (o.get("unlock") and left is None and not after or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
                 o["décision"] = "pas rentable"
                 continue
             miss = o.get("missing") or []
@@ -1153,7 +1222,7 @@ class Supervisor:
                 bought.append(o)
         # œufs : DVM les fait à la base, seulement si l'espérance est rentable ; tirages de charms : jamais par petits paquets, par lots décidés au simulateur
         try:
-            self.cdp.eval(f"(window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = 0, "
+            self.cdp.eval(f"(window.DVM.noDraw = {json.dumps(after)}, window.DVM.eggs = {json.dumps(gates['eggs'])}, window.DVM.enchAbove = 0, "
                           f"window.DVM.enchMax = 20, window.DVM.payback = {int(horizon * 3600 * 0.6)}, 'ok')")
         except Exception:
             pass
@@ -1171,7 +1240,7 @@ class Supervisor:
         self.event("SPEND_ROUTINE", bought=rec["bought"], craft_for=craft_for, real_h=real, coins=d.get("coins"))
 
     @staticmethod
-    def spend_special(o, gates, override, left=None):
+    def spend_special(o, gates, override, left=None, after=False):
         """Multiplicateurs à espérance (règle d'Alix du 18/12) : décision sans achat direct."""
         k, why, pb = o.get("kind"), o.get("why"), o.get("payback_h")
         if k == "erreur":
@@ -1182,6 +1251,8 @@ class Supervisor:
             return str(why or "matières manquantes : " + ", ".join(f"{m.get('k')} {m.get('have')}/{m.get('n')}" for m in o.get("missing") or []))[:100]
         if k == "fusion":
             return "fusions faites par DVM à la table (gratuites)" if not why else str(why)
+        if after:
+            return "plus de tirages après les 5 milliards"
         hatch = 0
         if k == "oeuf":
             import re as _re
@@ -1326,6 +1397,9 @@ class Supervisor:
         if op == "dvm_scout" and len(args) == 1:
             return self.buy(args[0], scout=True)
         expr = build(op, args)
+        if self.after_goal() and op == "dvm_lot" and args != ["0"]:
+            self.event("DVM_CMD", op=op, result="refusé : plus de tirages après les 5 milliards")
+            return "refusé"
         if op == "dvm_set" and args[0] != "field":
             self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)
             self._save()
@@ -1472,7 +1546,7 @@ class Supervisor:
         """Objectif d'Alix (17/12) : ROOT GATE (zone 4) dès que le budget le permet, puis SACRED GATE (zone 5).
         Toutes les 5 min, juste après une vente : si DVM.buyCheck accepte (réserve, 30 % par achat, 30 % par heure),
         ouverture par dvm_buy (marche jusqu'à la grille, E, OPEN). Après un échec : 30 min d'attente."""
-        if now - self.t_gate < 300 or st.get("phase") not in ("farm", "voyage"):
+        if now - self.t_gate < 300 or st.get("phase") not in ("farm", "voyage") or self.after_goal():
             return
         if (st.get("bag") or 0) > 0.15 * (st.get("bagCap") or 1):
             return

@@ -1,11 +1,13 @@
 """Objectif des 5 milliards, joué en entier avec un faux jeu : faux compteur, faux achats, aucune pièce dépensée, aucun navigateur."""
 import json
 import os
+import time
 
 import pytest
 
 import dvm
 import goal
+import longrun
 
 T = 1_800_000_000.0
 
@@ -82,16 +84,21 @@ class Game:
 def world(tmp_path):
     def build(**kw):
         b = tmp_path / "bridge"
-        for d in ("control", "status", "chat"):
+        for d in ("control", "status"):
             (b / d).mkdir(parents=True, exist_ok=True)
         ev, g = [], Game(**kw)
         s = dvm.Supervisor(str(b), lambda k, **k2: ev.append((k, k2)), lambda m: None, cdp=g)
         s.active, s.field, s.want = True, "Obsidian Shelf", dvm.JS_VERSION
         s.prepare = lambda: None
-        out = {"exit": None, "kills": 0}
+        out = {"kills": 0, "bilans": []}
         kill = lambda: out.__setitem__("kills", out["kills"] + 1)
-        return b, g, s, ev, out, lambda: goal.Goal(s, str(b), s.event, lambda m: None, chat_dir=str(b / "chat"), kill=kill,
-                                                   exit=lambda c: out.__setitem__("exit", c))
+        cmd = ["python3", "-c", f"import sys; open({str(b / 'faux_bilan')!r}, 'a').write(' '.join(sys.argv[1:]) + '.')"]      # faux générateur
+
+        def mk():
+            G = goal.Goal(s, str(b), s.event, lambda m: None, kill=kill, report=longrun.Report(str(b), s.event, lambda m: None, cmd=cmd))
+            s.after_goal, s.marks, s.hours_left = G.done, G.marks, G.hours_left
+            return G
+        return b, g, s, ev, out, mk
     return build
 
 
@@ -107,6 +114,8 @@ def play(G, g, n=600, dt=2):
             return
         g.t += dt
         G.step(now=g.t)
+        if G.s["phase"] == "bilan":
+            time.sleep(0.02)                                 # le faux bilan est un vrai programme lancé à part
     raise AssertionError("jamais fini : " + json.dumps(G.s)[:400])
 
 
@@ -139,17 +148,120 @@ def test_enchainement_complet(world):
     names = [o for o, _ in ops]
     assert names.index("conv") > 2 and names.index("table") > max(i for i, o in enumerate(names) if o == "conv") and names[-1] == "equip"
     assert g.sell > 55 and g.coins < 3000 and "scepter" not in [a for _, a in ops]
-    assert not g.mining and not s.active and s.resume is None
+    assert not g.mining and not s.active
     r = json.loads((b / "control" / "GOAL_REACHED").read_text())
     assert r["objectif"] == 5_000_000_000 and r["reste"] < 3000 and r["fin"] == "plus rien d'achetable"
-    assert (b / "chat" / "GOAL_REACHED").exists() and out["exit"] == 0 and out["kills"] == 1
-    assert json.loads((b / "status" / "mine_state.json").read_text())["cut"] == "goal"
+    assert (b / "faux_bilan").read_text() == "--final." and out["kills"] == 1      # un bilan, puis une page neuve
+    assert s.resume["why"] == "grande dépense finie" and G.done() and not G.running()
+    s.t_mine = 0
+    s.mine_state(now=g.t)
+    m = json.loads((b / "status" / "mine_state.json").read_text())
+    assert m["cut"] is None and m["goal"] == "fini" and m["hit"] == G.s["t_reached"] and m["since"] == G.s["t_resume"]
     L = trace(b)
     assert L[0]["kind"] == "depart" and L[-1]["kind"] == "fin" and any(x["kind"] == "bloque" and x["name"] == "SCEPTRE" for x in L)
     assert sum(x.get("cout", 0) for x in L) == r["depense"] == pytest.approx(L[0]["coins"] - r["reste"], abs=2)
     texts = [json.loads(p.read_text())["text"] for p in sorted((b / "outbox").iterdir())]
-    assert texts[0].startswith("OBJECTIF ATTEINT") and texts[-1].startswith("PAUSE DÉFINITIVE")
-    assert "DVM_START" not in [k for k, _ in ev]             # aucun retour au minage
+    assert texts[0].startswith("OBJECTIF ATTEINT") and texts[-1].startswith("GRANDE DÉPENSE FINIE")
+    kinds = [k for k, _ in ev]
+    assert "DVM_START" not in kinds and kinds.index("GOAL_REACHED") < kinds.index("BILAN") < kinds.index("GOAL_RESUME")
+
+
+def test_reprise_du_minage_puis_plus_jamais_de_depense(world, monkeypatch):
+    b, g, s, ev, out, mk, G = reach(world, coins=60e6, shop=SHOP, table=0)
+    play(G, g)
+    n = len(g.calls)
+    seen, ev0 = [], g.eval
+    g.eval = lambda e, **k: (seen.append(e), ev0(e))[1]
+    monkeypatch.setattr(dvm.time, "sleep", lambda x: None)
+    monkeypatch.setattr(s, "start", lambda f: (setattr(s, "active", True), setattr(s, "resume", None), s._save()))
+    assert not s.try_resume(now=g.t + 5)                     # la vieille page se ferme d'abord
+    assert s.try_resume(now=g.t + 40) and s.active           # le minage repart
+    G2 = mk()                                                # reboot juste après : ni dépense, ni bilan, ni arrêt
+    assert G2.done() and not G2.running() and not G2.watch(now=g.t + 60) and len(g.calls) == n
+    s2 = dvm.Supervisor(str(b), s.event, lambda m: None, cdp=g)
+    assert s2.active                                         # l'état relu sur disque dit de miner
+
+
+@pytest.mark.parametrize("phase", ["arret", "vente", "depense", "fin", "bilan"])
+def test_reboot_a_chaque_etape(world, phase):
+    b, g, s, ev, out, mk, G = reach(world, coins=200e6, shop=SHOP, table=0)
+    for _ in range(600):
+        if G.s["phase"] == phase:
+            break
+        g.t += 2
+        G.step(now=g.t)
+    assert G.s["phase"] == phase
+    g.fin = {"busy": False, "op": None, "res": None, "n": 0}
+    G = mk()
+    assert G.running() and G.s["phase"] == phase
+    play(G, g)
+    assert G.done() and s.resume and [a for o, a in g.calls if o == "buy"].count("tool9") == 1
+    assert [k for k, _ in ev].count("GOAL_RESUME") == 1
+    G = mk()
+    assert not G.running() and not G.watch(now=g.t + 1e6)
+
+
+def test_etat_perdu_le_repere_suffit(world):
+    b, g, s, ev, out, mk, G = reach(world, coins=0, table=0)
+    play(G, g)
+    (b / "goal_state.json").write_text("{abc")               # fichier abîmé
+    G2 = mk()
+    assert G2.done() and not G2.watch(now=T + 1e6)
+
+
+def test_bilan_rate_le_minage_reprend_quand_meme(world):
+    b, g, s, ev, out, mk, G = reach(world, coins=0, table=0)
+    G.report.cmd = ["false"]
+    for _ in range(400):
+        g.t += 20
+        G.step(now=g.t)
+        time.sleep(0.005)
+        if G.s["phase"] == "fini":
+            break
+    assert G.done() and s.resume and ("BILAN", {"ok": False}) in ev
+
+
+def test_achats_apres_objectif_72_h_et_aucun_tirage(world):
+    b, g, s, ev, out, mk, G = reach(world, coins=0, table=0)
+    play(G, g)
+    opts = [{"id": "porte9", "kind": "porte", "name": "PORTE", "cost": 1e6, "gain_h": 0, "payback_h": None, "unlock": True},
+            {"id": "lent", "kind": "tool", "name": "LENT", "cost": 1e8, "gain_h": 1e6, "payback_h": 73},
+            {"id": "bon", "kind": "tool", "name": "BON", "cost": 1e8, "gain_h": 2e6, "payback_h": 71},
+            {"id": "egg", "kind": "oeuf", "name": "ŒUF (couvaison 3 h)", "cost": 1e4, "gain_h": 1e4, "payback_h": 1},
+            {"id": "charmDraw", "kind": "tirage", "name": "TIRAGE", "cost": 1000, "gain_h": 1e4, "payback_h": .1}]
+    seen, ev0 = [], g.eval
+    g.eval = lambda e, **k: json.dumps({"coins": 5e8, "coinsAll": 6e9, "base_s": 1, "options": opts}) if "spendOptions" in e else (seen.append(e), ev0(e))[1]
+    got = []
+    s.buy = lambda i: (got.append(i), "ok")[1]
+    s.t_spend = 0
+    s.spend_routine(now=T + 1e6)
+    assert got == ["bon"]
+    line = next(x for x in seen if "DVM.payback" in x)
+    assert "noDraw = true" in line and "eggs = false" in line and f"payback = {int(72 * 3600 * .6)}" in line
+
+
+def test_page_en_erreur_10_min_puis_normale(world, monkeypatch):
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "status"))
+    status = pytest.importorskip("status")
+    b, g, s, ev, out, mk, G = reach(world, coins=2e9, table=0)
+    p, codes = str(b / "status" / "mine_state.json"), []
+    for _ in range(3000):
+        g.t += 5
+        if not G.done():
+            G.step(now=g.t)
+            if G.s["phase"] == "bilan":
+                time.sleep(0.02)
+        elif not g.mining and g.t - G.s["t_resume"] > 40:
+            g.mining = True
+        s.t_mine = 0
+        if s.mine and g.mining:
+            s.mine[1] = g.t                                  # ça mine
+        s.mine_state(now=g.t)
+        codes.append((g.t - T, status.check(now=g.t, path=p)))
+        if g.t - T > 3600:
+            break
+    assert all(c == (503, "ERREUR : 5 milliards atteints") for t, c in codes if t < 600)
+    assert all(c[0] == 200 for t, c in codes if t >= 600), [x for x in codes if x[0] >= 600 and x[1][0] != 200][:3]
 
 
 def reach(world, **kw):
@@ -187,8 +299,9 @@ def test_action_bloquee_ou_jeu_perdu_finit_quand_meme(world):
             break
         g.t += 100
         there = G.step(now=g.t)
-        assert there is False or G.s["phase"] in ("fin", "fini")
-    assert (b / "control" / "GOAL_REACHED").exists() and out["exit"] == 0 and out["kills"] > 2
+        assert there is False or G.s["phase"] in ("fin", "bilan", "fini")
+        time.sleep(0.01)
+    assert (b / "control" / "GOAL_REACHED").exists() and G.done() and out["kills"] > 2
 
 
 def test_coupure_admin_arrete_la_depense(world):
@@ -216,12 +329,12 @@ def test_reprise_au_meme_point_apres_redemarrage(world):
     assert [o for o, _ in g.calls].count("sell") == 1
 
 
-def test_fichier_retire_par_alix(world):
+def test_repere_supprime_ne_relance_pas_la_depense(world):
     b, g, s, ev, out, mk, G = reach(world, coins=0, table=0)
     play(G, g)
     os.remove(b / "control" / "GOAL_REACHED")
     G2 = mk()
-    assert not (b / "chat" / "GOAL_REACHED").exists() and not G2.running() and not G2.watch(now=T + 1e6)   # ne se redéclenche pas
+    assert G2.done() and not G2.running() and not G2.watch(now=T + 1e6)
 
 
 def test_achats_avant_objectif_rembourses_a_temps(world):

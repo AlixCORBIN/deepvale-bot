@@ -29,6 +29,7 @@ import chatparse  # noqa: E402
 import chatgate  # noqa: E402  (guard/, lecture seule)
 import dvm  # noqa: E402
 import goal  # noqa: E402
+import longrun  # noqa: E402
 import progress  # noqa: E402
 import netwatch  # noqa: E402
 import novelty  # noqa: E402
@@ -47,6 +48,10 @@ def _rotate(path, max_bytes=5_000_000, keep=5):
             return
     except OSError:
         return
+    try:
+        longrun.archive_file(f"{path}.{keep}")      # le plus vieux passe en archive au lieu d'être effacé (données du bilan)
+    except OSError:
+        return                                      # disque plein : mieux vaut un journal trop gros que des données perdues
     for i in range(keep - 1, 0, -1):
         if os.path.exists(f"{path}.{i}"):
             os.replace(f"{path}.{i}", f"{path}.{i + 1}")
@@ -148,6 +153,7 @@ class Bot:
         self.state = "IDLE"
         self.paused = False
         self.admin_cut = False          # une coupure admin est en cours (fichier admin_stop vu)
+        self.gave_up = False            # cinq relances ratées (fichier relances_epuisees vu)
         self.admin_why = None           # avertissement ou admin vu dans le chat (fils réseau), traité par guard_tick
         self.slashes = 0
         self._opchat_t = 0
@@ -177,9 +183,9 @@ class Bot:
         self.novelty = novelty.Novelty(event, log, CFG.get("novelty_poll_s", 3))
         self.dvm = dvm.Supervisor(BRIDGE, event, log)   # macro DVM (guard/dvm/dvm.js), pilotée par cmd.txt dvm_*
         self.dvm.net_live = lambda: self.net is not None and self.net.live()
-        # objectif du classement (Alix, 25/12) : à 5 milliards, vente, dépense, GOAL_REACHED, bilan, sans IA (goal.py)
+        # objectif du classement (Alix, 25/12) : à 5 milliards, vente, dépense, bilan, reprise du minage, sans IA (goal.py)
         self.goal = goal.Goal(self.dvm, BRIDGE, event, log, kill=dvm.kill_browser, mem=dvm.mem_share)
-        self.dvm.hours_left = self.goal.hours_left
+        self.dvm.hours_left, self.dvm.after_goal, self.dvm.marks = self.goal.hours_left, self.goal.done, self.goal.marks
         # progress.json (format v2, COORDINATION.md) : fil indépendant, données exactes du client, pause et DVM compris.
         self.progress = progress.ProgressWriter(dvm.CDP(), BRIDGE, log)
         self.progress.start()
@@ -638,8 +644,24 @@ class Bot:
             self.dvm.ask_resume("coupure levée par Alix")
             self.set_state("IDLE")
             return True
-        # connexion refusée : Alix se connecte à la main (règle des identifiants), relancer n'y changerait rien
-        if self.dvm.idle_check(stopped=self.paused and self.problem == "LOGIN_REQUIRED"):
+        if self.dvm.given_up():                 # cinq relances de suite sans effet : plus d'essai avant l'accord d'Alix
+            self.gave_up = True
+            self.dvm.idle_check(stopped=True)
+            if not self.paused:
+                self.pause("relances épuisées (bridge/control/relances_epuisees)")
+                return True
+            return False
+        if self.gave_up:
+            self.gave_up = False
+            event("RELAUNCH_AGAIN")
+            inp.release_all()
+            self.unpause()
+            self.fails, self.quest = 0, None
+            self.dvm.ask_resume("relances rendues par Alix")
+            self.set_state("IDLE")
+            return True
+        # une connexion refusée compte comme une relance ratée (coupure du jeu, reboot) : cinq essais au plus, 3 par heure dans guard/login.py
+        if self.dvm.idle_check():
             why = f"en pause : {self.problem}" if self.paused else ("DVM actif mais bloqué" if self.dvm.active else "DVM arrêté")
             inp.release_all()
             self.unpause()
@@ -711,6 +733,8 @@ class Bot:
             elif op == "resume" and not a and self.dvm.admin_stopped():
                 self.dvm.resume_refused()          # la coupure tient : le dire, au lieu de se remettre en pause en silence (23/12 13:44)
             elif op == "resume" and not a:
+                self.dvm.allow_relaunch()
+                self.gave_up = False
                 self.unpause()
                 self.fails = 0
                 self.set_state("IDLE")
@@ -1280,7 +1304,7 @@ class Bot:
             log(f"objectif : {type(e).__name__} {e}")
             time.sleep(5)
             return
-        self.dvm.mine_state(goal=self.goal.s["phase"])
+        self.dvm.mine_state()
         img = self.grab()
         if there:
             self.opchat_tick(img)
@@ -1296,6 +1320,7 @@ class Bot:
     def tick(self):
         self.read_commands()
         self.goal.sample()
+        self.goal.daily()
         if stop_requested():
             if self.dvm.active:
                 self.dvm.stop("STOP")
@@ -1418,9 +1443,6 @@ class Bot:
 
 def main():
     os.makedirs(BRIDGE, exist_ok=True)
-    if goal.reached(BRIDGE):                   # objectif atteint : rien ne repart tant qu'Alix n'a pas retiré le fichier (voir run_bot.sh)
-        print("GOAL_REACHED : pause définitive", flush=True)
-        return
     bot = Bot()
     event("STARTED", version=bot.version)
     if os.path.exists(Bot.PAUSE_FLAG):

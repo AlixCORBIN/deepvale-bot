@@ -1,20 +1,21 @@
-"""Objectif du classement (Alix, 25/12) : à 5 milliards au compteur TOP MINERS, tout s'arrête tout seul, sans IA.
+"""Objectif du classement (Alix, 25/12) : à 5 milliards au compteur TOP MINERS, une seule grande dépense, puis le minage reprend, sans IA.
 
-Ordre : fin de la vente en cours -> arrêt du minage -> vente du sac -> grande dépense -> bridge/control/GOAL_REACHED -> bilan
-(lancé par run_bot.sh une fois le bot sorti). Aucun retour au minage entre les étapes. L'étape en cours est gardée dans
-bridge/goal_state.json : un plantage du navigateur, un rechargement du bot ou un redémarrage reprend au même point.
-
-GOAL_REACHED bloque toute relance : run_bot.sh (bot), session.sh (navigateur), brain/watcher.py, chat/chatd.py. Seule Alix le
-retire ; aucun code ne le supprime. S'il est retiré, le bot repart normalement et l'objectif ne se redéclenche pas.
+Ordre : fin de la vente en cours -> arrêt du minage -> vente du sac -> grande dépense -> bilan -> reprise du minage, sans limite de durée.
+L'étape en cours est gardée dans bridge/goal_state.json : un plantage du navigateur, un rechargement du bot ou un reboot reprend au même
+point, et une étape finie ne se rejoue jamais. bridge/control/GOAL_REACHED n'est qu'un repère : il ne bloque rien. Il sert aussi de
+seconde trace : si goal_state.json est perdu, sa présence suffit à ne pas recommencer.
 
 Grande dépense : actions normales du jeu, une à la fois (DVM.finGo), à leur rythme. D'abord ce qui reste acquis (boutiques, du
 plus utile au moins utile, puis convoyeur niveau par niveau), ensuite œufs et charms. Réserve, remboursement et plafond horaire ne
-s'appliquent plus ici. Deux échecs : achat suivant. Fin : plus rien d'achetable, 6 h, avertissement ou expulsion."""
+s'appliquent plus ici. Deux échecs : achat suivant. Fin : plus rien d'achetable, 6 h, avertissement ou expulsion.
+
+Après la reprise : achats remboursés en moins de 72 h seulement, plus de tirages (dvm.py, after_goal)."""
 import json
 import os
 import re
-import sys
 import time
+
+import longrun
 
 TARGET = 5_000_000_000
 MAX_SPEND_S = 6 * 3600
@@ -26,6 +27,7 @@ SESSION_S = 600              # une séance à la table ; entre deux, l'œuf prê
 EQUIP_S = 180               # gardées à la fin pour porter les meilleurs charms
 LOST_S = 300                 # jeu absent depuis 5 min : navigateur relancé
 MEM_MAX = 0.85
+REPORT_MAX_S = 3600          # bilan toujours pas fini : le minage reprend quand même
 SAMPLE_S = 300
 CSV = "releve_5min.csv"
 IDENT = re.compile(r"^[A-Za-z0-9_]{1,24}$")
@@ -44,10 +46,10 @@ def money(n):
 
 
 class Goal:
-    def __init__(self, dvm, bridge, event, log, *, target=None, chat_dir="/chat_in", kill=None, mem=None, exit=None):
+    def __init__(self, dvm, bridge, event, log, *, target=None, kill=None, mem=None, report=None):
         self.dvm, self.bridge, self.event, self.log = dvm, bridge, event, log
-        self.chat_flag = os.path.join(chat_dir, "GOAL_REACHED")
-        self.kill, self.mem, self.exit = kill or (lambda: 0), mem or (lambda: 0.0), exit or sys.exit
+        self.kill, self.mem = kill or (lambda: 0), mem or (lambda: 0.0)
+        self.report = report or longrun.Report(bridge, event, log)
         self.path = os.path.join(bridge, "goal_state.json")
         try:
             self.s = json.load(open(self.path, encoding="utf-8"))
@@ -58,22 +60,35 @@ class Goal:
         self.t_watch = self.t_sample = self.t_kill = self.t_lost = 0
         self.op = None                       # {"op", "arg", "t", "n", "key", "name"}
         self.last = None                     # dernier (heure, compteur) du relevé
-        if not reached(bridge) and os.path.exists(self.chat_flag):      # Alix a retiré GOAL_REACHED : l'agent de chat repart aussi
-            try:
-                os.remove(self.chat_flag)
-            except OSError:
-                pass
+        if self.s["phase"] == "veille" and reached(bridge):      # état perdu, repère présent : la dépense est déjà faite
+            self.s["phase"] = "fini"
+            self.save()
 
     # ------------------------------------------------------------ outils
     def save(self):
         tmp = self.path + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(self.s, f, ensure_ascii=False, indent=1)
+            f.flush()
+            os.fsync(f.fileno())             # un reboot juste après ne doit pas faire recommencer la dépense
         os.replace(tmp, self.path)
 
     def running(self):
-        """Objectif atteint, étapes finales en cours : plus de minage, plus de reprise automatique, plus de routine."""
-        return self.s["phase"] in ("arret", "vente", "depense", "fin")
+        """Objectif atteint, grande dépense ou bilan en cours : ni minage, ni reprise automatique, ni routine."""
+        return self.s["phase"] in ("arret", "vente", "depense", "fin", "bilan")
+
+    def done(self):
+        """Grande dépense faite : le minage a repris, avec les règles d'après l'objectif."""
+        return self.s["phase"] == "fini"
+
+    def marks(self):
+        """Pour la page d'état : heure de l'arrivée (erreur de 10 min) et heure de la reprise (rien n'a été miné pendant la dépense)."""
+        return {"goal": self.s["phase"], "hit": self.s.get("t_reached"), "since": self.s.get("t_resume")}
+
+    def daily(self, now=None):
+        """Bilan du jour, sauf pendant les étapes finales, qui font le leur."""
+        if not self.running():
+            self.report.daily(now)
 
     def board(self):
         try:
@@ -160,8 +175,8 @@ class Goal:
         self.s.update(phase="arret", t_reached=now, counter=int(total), t_phase=now, rank=self.board().get("rank"))
         self.save()
         self.event("GOAL_HIT", counter=int(total), target=self.s["target"])
-        self.dvm.notify(f"OBJECTIF ATTEINT : {money(total)} au compteur TOP MINERS. Le minage s'arrête. Ensuite : vente du sac, dépense de tout "
-                        "l'argent (6 h au plus), puis pause définitive et bilan.")
+        self.dvm.notify(f"OBJECTIF ATTEINT : {money(total)} au compteur TOP MINERS. Ensuite, tout seul : vente du sac, dépense de tout "
+                        "l'argent (6 h au plus), bilan, puis reprise du minage.")
         return True
 
     # ------------------------------------------------------------ après l'objectif
@@ -175,9 +190,13 @@ class Goal:
         """Un pas des étapes finales. cut : avertissement ou expulsion (coupe aussi la dépense). Renvoie False si le jeu n'est pas là."""
         now = now or time.time()
         ph = self.s["phase"]
-        self.dvm.resume = None               # jamais de reprise du minage
+        self.dvm.resume = None               # pas de reprise du minage avant la fin de la dépense et du bilan
         if ph == "fin":
             self.finish(now)
+            return True
+        if ph == "bilan":
+            if self.report.run(now, ("--final",)) is not None or now - self.s["t_phase"] > REPORT_MAX_S:
+                self.back_to_work(now)
             return True
         if cut:
             if self.dvm.active:
@@ -355,7 +374,7 @@ class Goal:
         self.to("fin", now)
 
     def finish(self, now):
-        """Pose GOAL_REACHED dans tous les cas, coupe le chat et le navigateur, puis sort : run_bot.sh fait le bilan et ne relance plus rien."""
+        """Fin de la dépense, dans tous les cas : jeu sauvegardé, repère GOAL_REACHED posé, puis le bilan."""
         s, st = self.s, self.state() or {}
         eq = self.equipment()
         try:
@@ -365,21 +384,24 @@ class Goal:
         s.update(coins1=st.get("coins"), after=eq, t_end=now)
         self.trace(kind="fin", why=s.get("why"), coins=st.get("coins"), counter=st.get("coinsAll"), depense=s.get("spent", 0), equipement=eq)
         info = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "objectif": s["target"], "compteur": st.get("coinsAll") or s.get("counter"),
-                "depense": s.get("spent", 0), "reste": st.get("coins"), "fin": s.get("why"), "note": "Seule Alix supprime ce fichier : il bloque toute relance."}
-        os.makedirs(os.path.dirname(reached_path(self.bridge)), exist_ok=True)
-        with open(reached_path(self.bridge), "w", encoding="utf-8") as f:
-            json.dump(info, f, ensure_ascii=False, indent=1)
-        for what, do in (("chat", lambda: open(self.chat_flag, "w").close()), ("état", lambda: self.dvm.mine_state(cut="goal", force=True)),
-                         ("message", lambda: self.dvm.notify(
-                             f"PAUSE DÉFINITIVE : {money(info['compteur'] or 0)} au compteur, {money(info['depense'])} pièces dépensées, "
-                             f"{money(info['reste'] or 0)} restent ({info['fin']}). Le bilan se génère. Pour relancer un jour : supprime bridge/control/GOAL_REACHED."))):
-            try:
-                do()
-            except Exception as e:           # rien ne doit empêcher l'arrêt
-                self.log(f"objectif, {what} : {e}")
-        s["phase"] = "fini"
-        self.save()
+                "depense": s.get("spent", 0), "reste": st.get("coins"), "fin": s.get("why"), "note": "Simple repère : il ne bloque rien, le bot continue de miner."}
+        self.to("bilan", now)                # d'abord l'étape : quoi qu'il arrive ensuite, la dépense ne recommence pas
+        try:
+            os.makedirs(os.path.dirname(reached_path(self.bridge)), exist_ok=True)
+            with open(reached_path(self.bridge), "w", encoding="utf-8") as f:
+                json.dump(info, f, ensure_ascii=False, indent=1)
+        except OSError as e:
+            self.log(f"objectif, repère : {e}")
         self.event("GOAL_REACHED", **{k: info[k] for k in ("compteur", "depense", "reste", "fin")})
-        time.sleep(0 if os.environ.get("PYTEST_CURRENT_TEST") else 5)      # la sauvegarde part au serveur
+        self.dvm.notify(f"GRANDE DÉPENSE FINIE : {money(info['depense'])} pièces dépensées, {money(info['reste'] or 0)} restent ({info['fin']}). "
+                        "Le bilan se génère, puis le minage reprend.")
+
+    def back_to_work(self, now):
+        """Reprise du minage sur une page neuve : six heures de tirages laissent la mémoire pleine. Une coupure admin reste une coupure."""
+        self.dvm.ask_resume("grande dépense finie", now)      # gardé sur disque avant l'étape : un reboot entre les deux repart au minage
+        self.dvm.t_resume_try = now          # premier essai dans 30 s : la vieille page a le temps de se fermer
+        self.s.update(phase="fini", t_phase=now, t_resume=now)
+        self.op = None
+        self.save()
+        self.event("GOAL_RESUME")
         self.kill()
-        self.exit(0)

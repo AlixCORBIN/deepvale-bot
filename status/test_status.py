@@ -33,11 +33,25 @@ def test_erreur_si_le_bot_est_muet_ou_illisible(tmp_path):
     assert status.check(T, str(tmp_path / "s.json"))[0] == 503
 
 
-def test_objectif_atteint_meme_bot_arrete(tmp_path):
-    assert run(tmp_path, ts=T - 90000, cut="goal") == (503, "ERREUR : Objectif 5 milliards atteint")
+def test_5_milliards_erreur_10_min_puis_normale(tmp_path):
+    a = dict(goal="depense", mined=T - 9000)
+    assert run(tmp_path, hit=T, **a) == run(tmp_path, hit=T - 599, **a) == (503, "ERREUR : 5 milliards atteints")
+    assert run(tmp_path, ts=T - 400, hit=T - 300, **a)[1] == "ERREUR : 5 milliards atteints"      # même si le bot redémarre à ce moment
+    assert run(tmp_path, hit=T - 600, **a) == (200, "OK : objectif atteint, grande dépense en cours")
+    assert run(tmp_path, hit=T - 600, goal="bilan", mined=T - 9000)[0] == 200
 
 
-def test_grande_depense_pas_d_alerte(tmp_path):
-    assert run(tmp_path, mined=T - 9000, goal="depense") == (200, "OK : objectif atteint, grande dépense en cours")
-    assert run(tmp_path, ts=T - 900, goal="depense")[0] == 503      # mais un bot muet alerte toujours
+def test_grande_depense_bot_muet_alerte_toujours(tmp_path):
+    assert run(tmp_path, ts=T - 900, goal="depense")[0] == 503
     assert run(tmp_path, mined=T - 9000, goal="veille")[0] == 503
+
+
+def test_reprise_apres_la_depense(tmp_path):
+    a = dict(goal="fini", hit=T - 25000, mined=T - 22000)
+    assert run(tmp_path, since=T - 300, **a) == (200, "OK : le minage reprend après la grande dépense, depuis 5 min")
+    assert run(tmp_path, since=T - 901, **a)[0] == 503       # rien miné 15 min après la reprise : alerte normale
+    assert run(tmp_path, goal="fini", hit=T - 25000, since=T - 9000) == (200, "OK : ça mine, dernier cristal il y a 30 s")
+
+
+def test_cinq_relances_ratees_reste_en_erreur(tmp_path):
+    assert run(tmp_path, cut="relances") == (503, "ERREUR : 5 relances de suite ont échoué, le bot n'essaie plus")

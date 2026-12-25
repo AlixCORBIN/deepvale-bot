@@ -35,7 +35,7 @@ def test_coupure_puis_levee_relance_dvm(tmp_path, monkeypatch):
     cls = next(c for c in vars(bot).values() if isinstance(c, type) and hasattr(c, "guard_tick"))
     b, s = cls.__new__(cls), dvm.Supervisor(d, lambda k, **kw: evs.append(k), lambda m: None, cdp=Page())
     b.dvm, b.PAUSE_FLAG, b.state = s, os.path.join(d, "pf"), "DVM"
-    b.paused, b.admin_cut, b.problem, b.admin_why, b.quest, b.fails = False, False, None, None, None, 0
+    b.paused, b.admin_cut, b.gave_up, b.problem, b.admin_why, b.quest, b.fails = False, False, False, None, None, None, 0
     b.pause = lambda *a, **k: setattr(b, "paused", True)
     b.set_state = lambda x: setattr(b, "state", x)
     s.active, s.field = True, "Obsidian Shelf"

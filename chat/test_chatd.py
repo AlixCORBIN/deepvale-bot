@@ -305,11 +305,3 @@ def test_une_seule_reponse_par_message(env):
     clk.t += 30
     b.feed(msg("RAVIER", "MON_BOT T'ES SOURD ?"))
     assert b.step() and len(calls) == 2
-
-
-def test_objectif_atteint_coupe_l_agent(tmp_path):
-    import chatd
-    p = tmp_path / "GOAL_REACHED"
-    assert not chatd.goal_reached(str(p))
-    p.write_text("")
-    assert chatd.goal_reached(str(p))

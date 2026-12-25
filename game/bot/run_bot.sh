@@ -2,6 +2,7 @@
 # Superviseur du bot (uid 1000, dans deepvale-game) : une seule instance, relance automatique.
 #  - sortie 0 (commande reload) : relance après 2 s ;
 #  - plantage : relance après 10 s, puis 20, 40... (max 300 s) ;
+#  - cinq plantages de suite : arrêt des essais (relances_epuisees) ;
 #  - au plus MAX_STARTS démarrages par heure, sinon événement BOT_RESTART_LIMIT et attente.
 BRIDGE=${BRIDGE_DIR:-/bridge}
 MAX_STARTS=${BOT_MAX_STARTS_PER_HOUR:-30}
@@ -14,32 +15,23 @@ event() {  # type, data JSON
   printf '{"ts": "%s", "type": "%s", "data": %s}\n' "$(date +%FT%T%z)" "$1" "$2" >> "$BRIDGE/events.log"
 }
 
-# Objectif du classement atteint (goal.py) : le bot ne repart plus, quoi qu'il arrive (plantage, reload, redémarrage du conteneur,
-# reboot), tant qu'Alix n'a pas supprimé le fichier. Le bilan est généré une seule fois, après l'arrêt ; s'il échoue (3 essais),
-# l'arrêt reste valable et l'erreur est dans bilan.log.
-GOAL="$BRIDGE/control/GOAL_REACHED"
-BILAN=${BILAN_SCRIPT:-/bilan/generer.py}
-goal_hold() {
-  [ -e "$GOAL" ] || return 0
-  local mark; mark=$(stat -c %Y "$GOAL" 2>/dev/null)
-  if [ "$(cat "$BRIDGE/bilan_fait" 2>/dev/null)" != "$mark" ]; then
-    echo "$mark" > "$BRIDGE/bilan_fait"
-    local ok=0
-    for n in 1 2 3; do
-      if [ ! -f "$BILAN" ]; then echo "$(date '+%F %T') script absent : $BILAN" >> "$BRIDGE/bilan.log"; break; fi
-      echo "$(date '+%F %T') bilan final, essai $n" >> "$BRIDGE/bilan.log"
-      if timeout 900 nice python3 -I "$BILAN" --final >> "$BRIDGE/bilan.log" 2>&1; then ok=1; break; fi
-      sleep "${BILAN_RETRY_S:-60}"
-    done
-    event BILAN "{\"ok\": $ok}"
-  fi
-  while [ -e "$GOAL" ]; do sleep "${GOAL_POLL_S:-30}"; done
+# Cinq plantages de suite (moins de 10 min chacun) : le bot n'est plus relancé, la page d'état passe en erreur (bot muet) et reste ainsi
+# tant que le fichier existe. Alix l'enlève avec « reprends le minage » ou à la main.
+GIVE_UP="$BRIDGE/control/relances_epuisees"
+MAX_CRASH=${BOT_MAX_CRASHES:-5}
+give_up() {
+  local msg="J'ARRÊTE D'ESSAYER : le programme du bot a planté $MAX_CRASH fois de suite (détails : bot_run.log). Quand le problème est réglé, écris « reprends le minage », ou supprime bridge/control/relances_epuisees."
+  mkdir -p "$BRIDGE/control" "$BRIDGE/outbox"
+  printf '{"ts": "%s", "why": "plantages du bot", "relances": %d}' "$(date +%FT%T)" "$MAX_CRASH" > "$GIVE_UP"
+  printf '{"ts": "%s", "text": "%s"}' "$(date +%FT%T)" "$msg" > "$BRIDGE/outbox/$(date +%Y%m%dT%H%M%S)-superviseur.json"
+  event RELAUNCH_LIMIT "{\"crashes\": $MAX_CRASH}"
+  while [ -e "$GIVE_UP" ]; do sleep "${GIVE_UP_POLL_S:-30}"; done
 }
 
+crashes=0
 starts=()
 delay=10
 while true; do
-  goal_hold
   now=$(date +%s)
   recent=()
   for t in "${starts[@]}"; do (( now - t < 3600 )) && recent+=("$t"); done
@@ -59,11 +51,13 @@ while true; do
   xdotool mouseup 1 2>/dev/null; for k in w a s d Up Down Left Right; do xdotool keyup "$k" 2>/dev/null; done
   if (( rc == 0 )); then
     event BOT_EXIT '{"code": 0, "restart_in_s": 2}'
-    delay=10
+    delay=10 crashes=0
     sleep 2
   else
-    (( SECONDS - t0 > 600 )) && delay=10
+    (( SECONDS - t0 > 600 )) && delay=10 crashes=0
+    crashes=$(( crashes + 1 ))
     event BOT_EXIT "{\"code\": $rc, \"restart_in_s\": $delay}"
+    if (( crashes >= MAX_CRASH )); then give_up; delay=10 crashes=0; continue; fi
     sleep "$delay"
     delay=$(( delay < 300 ? delay * 2 : 300 ))
   fi

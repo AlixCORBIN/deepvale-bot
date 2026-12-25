@@ -300,13 +300,14 @@ def off(tmp_path, monkeypatch, name="BRAIN_OFF"):
 
 
 def test_ia_coupee_ni_reveil_ni_relais(tmp_path, monkeypatch):
-    for i, name in enumerate(("BRAIN_OFF", "GOAL_REACHED")):
-        x, b, said = off(tmp_path / str(i), monkeypatch, name)       # session muette : c'était le cas du relais
-        with open(b / "events.log", "a") as f:
-            f.write(json.dumps({"type": "NEED_HUMAN", "data": {}}) + "\n")
-        for _ in range(3):
-            x.step()
-        assert not x.pending and not x.history
+    x, b, said = off(tmp_path, monkeypatch)                  # session muette : c'était le cas du relais
+    (b / "control" / "GOAL_REACHED").write_text("{}")        # le repère ne change rien, dans un sens ni dans l'autre
+    with open(b / "events.log", "a") as f:
+        for t in ("NEED_HUMAN", "GOAL_HIT", "GOAL_REACHED", "GOAL_RESUME", "RELAUNCH_LIMIT", "ADMIN_ALERT"):
+            f.write(json.dumps({"type": t, "data": {}}) + "\n")
+    for _ in range(3):
+        x.step()
+    assert not x.pending and not x.history
 
 
 def test_ia_coupee_reprends_le_minage(tmp_path, monkeypatch):
@@ -321,9 +322,12 @@ def test_ia_coupee_reprends_le_minage(tmp_path, monkeypatch):
     assert not stop.exists() and "Coupure levée" in said[-1]
 
 
-def test_objectif_atteint_un_message_ne_relance_rien(tmp_path, monkeypatch):
-    x, b, said = off(tmp_path, monkeypatch, "GOAL_REACHED")
-    (b / "control" / "admin_stop").write_text("{}")
+def test_ia_coupee_reprends_apres_cinq_relances(tmp_path, monkeypatch):
+    x, b, said = off(tmp_path, monkeypatch)
+    given = b / "control" / "relances_epuisees"
+    given.write_text("{}")
+    (b / "control" / "GOAL_REACHED").write_text("{}")
     (b / "inbox" / "1.json").write_text(json.dumps({"id": "1", "text": "reprends le minage"}))
     x.step()
-    assert (b / "control" / "GOAL_REACHED").exists() and (b / "control" / "admin_stop").exists() and "GOAL_REACHED" in said[-1]
+    assert not given.exists() and "Coupure levée" in said[-1]
+    assert (b / "control" / "GOAL_REACHED").exists() and (b / "control" / "BRAIN_OFF").exists()      # rien d'autre n'est touché

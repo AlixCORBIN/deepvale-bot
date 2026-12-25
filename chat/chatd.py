@@ -1382,11 +1382,6 @@ def prune_drafts(days=7):
             pass
 
 
-def goal_reached(path=None):
-    """Objectif du classement atteint : le bot pose GOAL_REACHED à côté du chat lu ; il le retire si Alix relance tout."""
-    return os.path.exists(path or os.path.join(os.path.dirname(INPUTS[0]) if INPUTS else "/chat_in", "GOAL_REACHED"))
-
-
 def main():
     if not PSEUDO:
         log("CHAT_PSEUDO absent : l'agent lit le chat mais ne répond à personne")
@@ -1403,10 +1398,6 @@ def main():
     agent.save()
     last_save = last_prune = last_events = 0
     while True:
-        if goal_reached():              # objectif atteint (posé par le bot) : plus aucun appel au modèle, rien ne s'accumule
-            tail.new()
-            time.sleep(5)
-            continue
         for m in tail.new():
             agent.feed(m)
         if time.time() - last_events > 5:
