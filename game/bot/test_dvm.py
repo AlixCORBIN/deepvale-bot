@@ -1097,6 +1097,7 @@ def test_interrupteurs_du_chantier():
     assert dvm.build("dvm_set", ["optCd", "on"]) == '(window.DVM["optCd"] = true, \'ok\')'
     assert dvm.build("dvm_set", ["optSec", "off"]) == '(window.DVM["optSec"] = false, \'ok\')'
     assert dvm.build("dvm_set", ["optVente", "on"]) == '(window.DVM["optVente"] = true, \'ok\')'
+    assert dvm.build("dvm_set", ["optPlein", "2"]) == '(window.DVM["optPlein"] = 2, \'ok\')'
     assert dvm.build("dvm_set", ["optMarche", "on"]) == '(window.DVM["optMarche"] = true, \'ok\')'
     assert dvm.build("dvm_set", ["optChamp", "on"]) == '(window.DVM["optChamp"] = true, \'ok\')'
     assert dvm.build("dvm_set", ["hot", "spectral", "shock", "meteor", "flame"]) == '(window.DVM["hot"] = ["spectral", "shock", "meteor", "flame"], \'ok\')'

@@ -24,7 +24,7 @@ try:
 except ImportError:          # tests hors conteneur
     websocket = None
 
-JS_VERSION = "ac-108"   # doit égaler D.version dans guard/dvm/dvm.js
+JS_VERSION = "ac-109"   # doit égaler D.version dans guard/dvm/dvm.js
 START_S, START_RETRY_S = 90, 10     # démarrage du mode argent : délai de réponse de la page, attente avant le second essai
 GATE_GOALS = ("plug", "mount")        # ROOT GATE puis SACRED GATE (objectif fixé par Alix)
 FALLBACK_FIELD = "Quartz Ring"   # champ de repli (trajet sûr depuis la Homestead)
@@ -46,7 +46,7 @@ SET_SPEC = {"field": ("field",), "want": ("ident",), "sellAt": ("float", 0.5, 1.
             "potionHorizon": ("int", 60, 7200), "benchVisit": ("int", 0, 300), "chalStock": ("int", 0, 5),
             "chalCharms": ("bool",), "boosts": ("idents",),
             # chantier du 22/12 : interrupteurs coupés par défaut (D.optCd…), et les compétences posées
-            "optCd": ("bool",), "optFull": ("bool",), "optFlameSell": ("bool",), "optCad": ("bool",), "optSec": ("bool",), "optChamp": ("bool",), "optAlt": ("bool",), "optNoFlame": ("bool",), "optVente": ("bool",), "optMarche": ("bool",), "walkMax": ("int", 0, 9), "optLeger": ("int", 0, 99), "hot": ("idents",),
+            "optCd": ("bool",), "optFull": ("bool",), "optFlameSell": ("bool",), "optCad": ("bool",), "optSec": ("bool",), "optChamp": ("bool",), "optAlt": ("bool",), "optNoFlame": ("bool",), "optVente": ("bool",), "optMarche": ("bool",), "optPlein": ("int", 0, 2), "walkMax": ("int", 0, 9), "optLeger": ("int", 0, 99), "hot": ("idents",),
             # liste noire de champs (Alix, 18/12) : ids du jeu, exclus du mode argent, des quêtes et des relances
             "banFields": ("fieldids",)}
 # Règle d'autonomie du 22/12 : 60 % de l'argent par achat, réserve de 10 % (tenue par DVM.canSpend), remboursement < 24 h
