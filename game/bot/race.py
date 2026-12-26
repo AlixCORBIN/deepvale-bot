@@ -19,6 +19,13 @@ HOUR_S = 3600
 KEEP_S = 26 * 3600
 MIN_COVER = 0.8              # relevés sur moins de 80 % de la fenêtre : vitesse « non mesurée » plutôt qu'une étiquette fausse
 REPORT_MAX_S = 3600
+# Tirages de charms jusqu'au 10e COINS FROM CRYSTAL (Alix, 26/12) : une fois 1ers avec 150 M d'avance, 4 h au plus, et pas s'il reste moins de 35 h
+COINS_WANTED = 10
+COINS_LEAD = 150_000_000
+COINS_MAX_S = 4 * HOUR_S
+COINS_LEFT_H = 35
+COINS_LOT = 30_000           # le plus gros lot accepté par dvm_lot ; relancé s'il se vide avant la fin
+COINS_JS = "JSON.stringify([window.__mine.state.charms.filter(c => c.k === 'xCoin' && !c.lv).length, window.DVM.lot | 0])"
 
 
 def big(n):
@@ -166,7 +173,7 @@ class Race:
         gap = f"{big(abs(d['gap']))} {side} {d['other']}"
         when = ("dépassement prévu le " + clock(d["cross"]) if d["gap"] > 0 else "il nous rattraperait le " + clock(d["cross"])) if d["cross"] else \
                ("pas de dépassement à ces vitesses" if d["gap"] > 0 else "l'écart grandit")
-        return [f"Course : {gap} ; {when}",
+        return [f"Course : {gap} ; {when}", self.coins_line(),
                 f"Vitesses sur 1 h et 6 h : nous {m(d['us_1h'])} et {m(d['us_6h'])}, lui {m(d['him_1h'])} et {m(d['him_6h'])}",
                 "Arrivée à 15 milliards : " + (clock(d["arrive"]) if d["arrive"] else "non calculable")]
 
@@ -176,6 +183,63 @@ class Race:
         if not self.active() or not total or not v or v <= 0:
             return None
         return max(0.0, (self.s["target"] - total) / v)
+
+    # ------------------------------------------------------------ 10e COINS FROM CRYSTAL
+    def coins_ready(self, now):
+        """Les trois conditions d'Alix pour lancer les tirages. Un relevé manquant ou trop vieux vaut non."""
+        d = self.forecast(now)
+        if not d or now - self.hist[-1][0] > 900 or self.goal.board().get("rank") != 1 or -d["gap"] < COINS_LEAD:
+            return None
+        v = d["us_6h"] or d["us_1h"]
+        if not v or v <= 0 or (self.s["target"] - d["mine"]) / v < COINS_LEFT_H:
+            return None
+        return -d["gap"]
+
+    def coins_tick(self, now):
+        st = self.s.setdefault("coins", {"phase": "attente"})
+        ph = st["phase"]
+        if ph == "fini" and now - st["t1"] > 600:
+            return
+        if ph == "tirage" and now - st["t0"] >= COINS_MAX_S:             # la limite de temps passe avant tout, page lisible ou non
+            return self.coins_to("arret", now, why="4 h écoulées")
+        if self.dvm.admin_stopped() or not self.dvm.active:
+            return
+        lead = self.coins_ready(now) if ph == "attente" else None
+        if ph == "attente" and lead is None:
+            return
+        try:
+            n, lot = json.loads(self.goal.js(COINS_JS))
+        except (ValueError, TypeError, OSError, RuntimeError):
+            return                           # page illisible : nouvel essai au prochain tour
+        if ph in ("arret", "fini"):
+            if lot:                          # un rechargement peut remettre le lot gardé sur disque
+                self.dvm.command("dvm_lot", ["0"])
+            elif ph == "arret":
+                self.coins_to("fini", now, n=n)
+                self.dvm.notify(f"Tirages finis ({st['why']}) : {n} COINS FROM CRYSTAL, {round((now - st['t0']) / 60)} min. Le minage normal reprend.")
+            return
+        if n >= COINS_WANTED:
+            self.dvm.command("dvm_set", ["optPlein", "1"])
+            st.setdefault("t0", now)
+            return self.coins_to("arret", now, why=f"{n}e obtenu")
+        if ph == "attente":
+            if self.dvm.command("dvm_lot", [str(COINS_LOT)]) == "refusé":
+                return
+            self.coins_to("tirage", now, t0=now, n0=n, lead=lead)
+            self.dvm.notify(f"1ers avec {big(lead)} d'avance : tirages de charms lancés pour le 10e COINS FROM CRYSTAL (+6 %), 4 h au plus. "
+                            "Le compteur avance peu pendant ce temps.")
+        elif not lot:
+            self.dvm.command("dvm_lot", [str(COINS_LOT)])
+
+    def coins_to(self, phase, now, **kw):
+        self.s["coins"].update(phase=phase, t1=now, **kw)
+        self.save()
+        self.event("COINS_DRAW", phase=phase, **kw)
+
+    def coins_line(self):
+        st = self.s.get("coins") or {}
+        return "10e COINS FROM CRYSTAL : " + {"tirage": "tirages en cours", "arret": "tirages finis", "fini": st.get("why") or "fini"}.get(
+            st.get("phase"), "tirages après la 1re place, avec 150 M d'avance")
 
     # ------------------------------------------------------------ déroulé
     def counter(self):
@@ -202,6 +266,10 @@ class Race:
             return
         if ph == "course":
             self.hourly(now)
+            try:
+                self.coins_tick(now)
+            except Exception as e:           # jamais au prix de l'arrivée
+                self.log(f"course, tirages : {type(e).__name__} {str(e)[:120]}")
             total = self.counter()
             if total < self.s["target"]:
                 return

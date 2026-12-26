@@ -221,3 +221,87 @@ def test_tirages_permis_pendant_la_course_seulement(world):
     R.tick(now=T)
     s.command("dvm_lot", ["10"])
     assert not any(k == "DVM_CMD" and "refusé" in str(d.get("result")) for k, d in ev[1:])
+
+
+# ------------------------------------------------------------ tirages jusqu'au 10e COINS FROM CRYSTAL (Alix, 26/12)
+def draws(world, mine, lead, rank=1, us=140e6, coins=9):
+    """Course en cours avec 1 h 15 de relevés ; le faux jeu tient la réserve de COINS et le lot commandé."""
+    b, c, g, s, ev, js, mk = world(total=mine)
+    R, page = mk(), {"n": coins, "lot": 0, "cmd": []}
+    ev0 = g.eval
+
+    def ev1(e, **k):
+        if "xCoin" in e:
+            if page.get("down"):
+                raise RuntimeError("page illisible")
+            return json.dumps([page["n"], page["lot"]])
+        if "window.DVM.lot = " in e and "noDraw" not in e:
+            page["lot"] = int(e.split("window.DVM.lot = ")[1].split(",")[0])
+            page["cmd"].append(page["lot"])
+        if 'window.DVM["optPlein"]' in e:
+            page["cmd"].append("optPlein " + e.split("= ")[1].split(",")[0])
+        return ev0(e, **k)
+    g.eval = ev1
+    R.tick(now=T)
+    t = feed(R, 1.25, us, 0, mine0=mine - us * 1.25, him0=mine - lead)
+    (b / "leaderboard.json").write_text(json.dumps({"me": "bot", "rank": rank, "top": [["bot", mine], ["autre", mine - lead]]}))
+    os.utime(b / "leaderboard.json", (t, t))
+    return b, s, ev, R, page, t, mk
+
+
+@pytest.mark.parametrize("mine,lead,rank,go", [
+    (6.0e9, 151e6, 1, True), (6.0e9, 149e6, 1, False), (6.0e9, -10e6, 2, False), (6.0e9, 151e6, 2, False),
+    (10.0e9, 151e6, 1, True), (10.2e9, 151e6, 1, False)])       # 140 M/h : il reste 35,7 h à 10 milliards, 34,3 h à 10,2
+def test_tirages_lances_aux_conditions_d_alix(world, mine, lead, rank, go):
+    b, s, ev, R, page, t, mk = draws(world, mine, lead, rank)
+    R.tick(now=t)
+    R.tick(now=t + 20)
+    assert page["cmd"] == ([30000] if go else []) and R.s["coins"]["phase"] == ("tirage" if go else "attente")
+    if go:                                                       # classement trop vieux : pas de départ sur un chiffre périmé
+        R2 = draws(world, mine, lead, rank)[3]
+        assert R2.coins_ready(t + 1000) is None
+
+
+def test_dixieme_obtenu_lot_arrete_et_porte(world):
+    b, s, ev, R, page, t, mk = draws(world, 6e9, 200e6)
+    R.tick(now=t)
+    page["n"], page["lot"] = 10, 21000
+    R = mk()                                                     # reboot pendant les tirages
+    for i in range(1, 5):
+        R.tick(now=t + 3600 + 20 * i)
+    assert page["cmd"] == [30000, "optPlein 1", 0] and page["lot"] == 0 and R.s["coins"]["phase"] == "fini"
+    assert s.settings["optPlein"] == ["1"] and s.active           # gardé d'un démarrage à l'autre, et le minage n'est jamais coupé
+    assert "10e obtenu" in texts(b)[-1]
+    page["n"] = 9
+    for i in range(5):
+        mk().tick(now=t + 9000 + 20 * i)
+    assert page["cmd"] == [30000, "optPlein 1", 0]                # une seule fois
+
+
+def test_quatre_heures_au_plus_puis_minage_normal(world):
+    b, s, ev, R, page, t, mk = draws(world, 6e9, 200e6)
+    R.tick(now=t)
+    page["lot"] = 0                                              # lot vidé avant l'heure : relancé
+    R.tick(now=t + 3 * 3600)
+    assert page["cmd"] == [30000, 30000]
+    page["down"] = True                                          # page illisible à l'échéance : l'arrêt est décidé, la commande part dès qu'elle répond
+    R.tick(now=t + 4 * 3600 + 1)
+    assert R.s["coins"]["phase"] == "arret" and page["lot"] == 30000
+    R.tick(now=t + 4 * 3600 + 20)
+    page["down"] = False
+    for i in range(2, 5):
+        R.tick(now=t + 4 * 3600 + 20 * i)
+    assert page["cmd"] == [30000, 30000, 0] and R.s["coins"]["phase"] == "fini" and "4 h écoulées" in texts(b)[-1]
+    page["lot"] = 500                                            # un rechargement remet le lot gardé : retiré aussitôt
+    R.tick(now=t + 4 * 3600 + 120)
+    assert page["lot"] == 0
+    feed(R, 1.2, 140e6, 0, mine0=6e9, him0=5e9, t0=t + 5 * 3600)
+    mk().tick(now=t + 6.2 * 3600)
+    assert page["cmd"].count(30000) == 2                          # jamais relancés
+
+
+def test_pas_de_tirages_pendant_une_coupure_admin(world):
+    b, s, ev, R, page, t, mk = draws(world, 6e9, 200e6)
+    s.admin_stop("essai")
+    R.tick(now=t)
+    assert page["cmd"] == [] and R.s["coins"]["phase"] == "attente"
