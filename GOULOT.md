@@ -6,14 +6,15 @@ quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres
 
 
 ## 2026-12-26 12:55 : course aux 15 milliards, classement avec le nouvel équipement (Obsidian Shelf, sans totem)
-Simulateur mécanique, **non mesuré** : 143,7 M/h avec le meilleur jeu (défi, HAWK EYE +6, BRUTE FANG +6 et +5 x4, VIOLET STAR +1 x3), 9 COINS en vente. Tour 23,5 s, dont 9 s hors champ.
+**Mesuré de 14:16 à 15:16 : 150,2 M/h au compteur** (149,6 ± 7,0 tour par tour ; simulateur recalé : 147,9). Avant la mesure, le simulateur donnait 143,7 M/h avec le meilleur jeu (défi, HAWK EYE +6, BRUTE FANG +6 et +5 x4, VIOLET STAR +1 x3), 9 COINS en vente. Tour 23,5 s, dont 9 s hors champ.
 | Levier | Gain simulé | État |
 |---|---|---|
 | 1 totem / 3 totems | +28 % / +57 % | bois seulement dans des champs interdits ; ni quête, ni coffre, ni boutique : fermé |
 | Vente instantanée | +16 % | 2,9 s de calcul du jeu par sac (bonus refait à chaque cristal) ; correctif côté dev seulement. Banc : ranger les compagnons portés en tête ne change rien (2,87 µs par cristal) |
-| 10e COINS FROM CRYSTAL (`optPlein`, ac-109) | +6,4 %, environ 2,4 h de moins jusqu'à 15 milliards | macro prête ; essai du sac trop plein à la vente, puis tirages jusqu'au 10e et pas plus (1 pour 14.000, un tirage coûte 1.000 pièces et surtout du temps : 7.800 par heure sans miner) |
+| 10e COINS FROM CRYSTAL (`optPlein`, ac-109) | +6,4 % simulés | essai du sac trop plein réussi (une vente). Tirages lancés seuls par `Race.coins_tick` : après la 1re place, 150 M d'avance, 4 h au plus, 35 h de farm restantes au moins (Alix, 26/12 14:18). 1 COINS pour 14.000 tirages, 7.800 par heure : 1,8 h en moyenne, environ 11 % de risque de ne rien avoir en 4 h |
 | Défi de Pip refait | score +7 %, gain +1,5 à +3,5 % | dès la reprise |
-| 1 s de moins hors champ | +3,3 % | à chercher |
+| 1 s de moins hors champ | +3,3 % | ac-110 en service le 26/12 à 15:17 : plan et équipement gardés (0,85 s de page figée en moins par tour) ; gain à mesurer |
+| FLAME retenue quand le sac dépasse la moitié (`flameMax`) | +0,3 à +1,4 % | en service dans ac-110. 10 lancers sur 27 se faisaient à plus de 80 % du sac |
 | Gros lot de charms fixe (9.500 à 40.000) | neutre : -0,9 à +1,0 h sur 69 h | écarté |
 | VOLCANO HEART, MAPLE SEAL, convoyeur 59, sac plus grand | 0 ou moins | écartés |
 
