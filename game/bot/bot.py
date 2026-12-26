@@ -205,6 +205,7 @@ class Bot:
         self.location = None
         self.fails = 0
         self.state_t0 = time.time()
+        self.unknown_t = self.unknown_last = 0
         self.last_frame_write = 0
         self.frame_times = []
         self.sigs = []
@@ -677,6 +678,31 @@ class Bot:
         return False
 
     PAUSE_FLAG = "/tmp/bot_paused"
+    UNKNOWN = "écran inconnu"
+    TRANSIENT = (UNKNOWN, "écran figé")         # constats sur l'écran du moment : ils ne valent plus rien après un redémarrage
+
+    def unknown_for(self, now):
+        """Secondes d'écran inconnu d'affilée. Compté depuis l'écran lui-même, pas depuis l'état du bot : le 26/12, un état vieux
+        de 6 h a mis le bot en pause dès la première image noire, et la pause bloquait le retour par le menu."""
+        if now - self.unknown_last > 15:
+            self.unknown_t = now
+        self.unknown_last = now
+        return now - self.unknown_t
+
+    def restore_pause(self):
+        """Au démarrage : une pause voulue (commande, connexion, admin) tient d'un processus à l'autre, un constat d'écran non."""
+        try:
+            with open(self.PAUSE_FLAG, encoding="utf-8") as f:
+                why = f.read().strip() or "pause"
+        except OSError:
+            return
+        if why in self.TRANSIENT:
+            self.unpause()
+            log(f"pause « {why} » d'avant le redémarrage : levée")
+            return
+        self.paused, self.problem = True, why
+        self.set_state("PAUSED")
+        log(f"reprise en pause ({why})")
 
     def unpause(self):
         self.paused, self.problem = False, None
@@ -1356,22 +1382,28 @@ class Bot:
         if self.paused:
             img = self.grab()
             self.opchat_tick(img)
-            if self.in_game(img):
+            seen = self.in_game(img)
+            if seen:
                 self.chat_tick(img)
+            if self.problem == self.UNKNOWN and (seen or self.handle_menus(img)) and self.problem == self.UNKNOWN:
+                event("SCREEN_BACK", screen="jeu" if seen else "menu")      # le jeu ou son menu est revenu : cette pause n'a plus de raison
+                self.unpause()
+                self.set_state("IDLE")
+                return
             if time.time() - self._status_t > 2:
                 self.write_status()          # l'interface doit voir la pause
             time.sleep(1)
             return
         img = self.grab()
-        if self.check_frozen(img):
+        if self.check_frozen(img) and self.in_game(img):     # hors du jeu (navigateur qui se relance), une image fixe est normale
             self.pause("écran figé", "UNKNOWN_SCREEN", reason="frozen")
             return
         if self.handle_menus(img):
             return
         if not self.in_game(img):
             self.location = None
-            if time.time() - self.state_t0 > 30:
-                self.pause("écran inconnu", "UNKNOWN_SCREEN")
+            if self.unknown_for(time.time()) > 30:
+                self.pause(self.UNKNOWN, "UNKNOWN_SCREEN")
             time.sleep(1)
             return
         self.was_in_game = True
@@ -1452,11 +1484,7 @@ def main():
     os.makedirs(BRIDGE, exist_ok=True)
     bot = Bot()
     event("STARTED", version=bot.version)
-    if os.path.exists(Bot.PAUSE_FLAG):
-        # Le processus précédent était en pause (reload, plantage) : on le reste jusqu'à « resume ».
-        bot.paused, bot.problem = True, open(Bot.PAUSE_FLAG).read().strip() or "pause"
-        bot.set_state("PAUSED")
-        log(f"reprise en pause ({bot.problem})")
+    bot.restore_pause()
     while True:
         try:
             bot.tick()
