@@ -74,7 +74,8 @@ IDLE_S = 600                 # point 5 : rien miné, vendu ou fabriqué par DVM 
 # pour laisser passer une longue panne. Site du jeu injoignable : on attend qu'il revienne, sans compter de relance.
 IDLE_WAITS = (IDLE_S, IDLE_S, 1200, 2400, 3600, 1200)
 RELAUNCH_MAX = len(IDLE_WAITS) - 1
-AFTER_PAYBACK_H = 72         # après les 5 milliards : achats remboursés en moins de 72 h, plus de tirages
+AFTER_PAYBACK_H = 72         # mode automatique (après la grande dépense ou la course) : achats remboursés en moins de 72 h, plus de tirages
+RACE_SHARE = 0.80            # course aux 15 milliards (Alix, 26/12) : 80 % de l'argent, remboursé en moins de 72 h et avant l'arrivée ; tirages permis (15 %/h)
 NO_GAIN_S, NO_MINE_GRACE_S = 300, 90
 
 
@@ -261,7 +262,9 @@ class Supervisor:
         self.last_tol = (0.0, None)     # dernier passage dans un champ toléré : (heure, champ)
         self.bag_seen, self.ban_sent = None, None
         self.hours_left = None          # heures avant l'objectif du classement (goal.py, branché par bot.py)
-        self.after_goal = lambda: False # grande dépense faite (goal.py) : règles d'achat d'après l'objectif
+        self.after_goal = lambda: False # mode automatique : règles d'achat d'après l'objectif (race.py, auto)
+        self.racing = lambda: False     # course aux 15 milliards en cours (race.py)
+        self.race_lines = lambda: []    # lignes du compte rendu de 20 h
         self.marks = lambda: {}         # étape de l'objectif, pour la page d'état
         self.server_up = longrun.server_up
         self.down, self.paybacks = False, {}
@@ -373,12 +376,11 @@ class Supervisor:
             self.drops_seen = 0
         J = json.dumps
         self.cdp.eval(f"(window.DVM.field = {J(field)}, window.DVM.keep = Math.max(window.DVM.keep || 0, {RESERVE}), "
-                      f"window.DVM.maxShare = {MAX_SHARE}, window.DVM.enchAbove = 0, window.DVM.payback = {PAYBACK_RAW_S}, "
+                      f"window.DVM.maxShare = {self.share()}, window.DVM.enchAbove = 0, window.DVM.payback = {PAYBACK_RAW_S}, "
                       f"window.DVM.goal = {J(self.goal)}, 'ok')")
         self.apply_settings()
         self.load_learned(field)
-        if self.after_goal():
-            self.cdp.eval(f"(window.DVM.noDraw = true, window.DVM.eggs = false, window.DVM.enchAbove = 0, window.DVM.lot = 0, window.DVM.payback = {int(AFTER_PAYBACK_H * 3600 * 0.6)}, 'ok')")
+        self.apply_rules()
         self.sync_banned(force=True)
         if self.money:
             only = self.money_hold["field"] if self.money_hold and self.field_ok(self.money_hold.get("field")) else None
@@ -390,6 +392,19 @@ class Supervisor:
         self.t_progress, self.prog_key, self.no_mine_since = time.time(), None, None
         self._save()
         self.event("DVM_START", field=field)
+
+    def share(self):
+        return RACE_SHARE if self.racing() else MAX_SHARE
+
+    def apply_rules(self):
+        """Règles d'achat du moment, posées dans la macro : à chaque départ, et dès que la course commence ou finit."""
+        js = f"window.DVM.maxShare = {self.share()}, window.DVM.noDraw = {json.dumps(self.after_goal())}, "
+        if self.after_goal():
+            js += f"window.DVM.eggs = false, window.DVM.enchAbove = 0, window.DVM.lot = 0, window.DVM.payback = {int(AFTER_PAYBACK_H * 3600 * 0.6)}, "
+        try:
+            self.cdp.eval(f"(window.DVM && ({js}'ok'))")
+        except Exception as e:
+            self.log(f"règles d'achat non posées ({str(e)[:80]})")
 
     def apply_settings(self):
         for k, v in list(self.settings.items()):      # nos réglages d'abord (ils gagnent sur ceux du navigateur)
@@ -730,7 +745,8 @@ class Supervisor:
         try:
             os.makedirs(os.path.dirname(p), exist_ok=True)
             with open(p + ".tmp", "w", encoding="utf-8") as f:
-                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut, "goal": m.get("goal"), "hit": m.get("hit"), "since": m.get("since")}, f)
+                json.dump({"ts": now, "mined": self.mine[1], "n": self.mine[0], "cut": cut, "goal": m.get("goal"), "hit": m.get("hit"), "since": m.get("since"),
+                           "billions": m.get("billions")}, f)
             os.replace(p + ".tmp", p)
         except OSError as e:
             self.log(f"page d'état : {e}")
@@ -1030,6 +1046,7 @@ class Supervisor:
                  f"Rang : {lb.get('rank', '?')} ; devant : {up[0]}, écart {fr(lb.get('gap_next') or 0)}",
                  f"Moyenne : {fr((total - (day.get('coins') or total)) / h)} pièces/h",
                  f"Quêtes rendues : {len(q)} (+{fr(sum(x[1] for x in q))})" + (f", dernière {q[-1][0]}" if q else ""),
+                 *self.race_lines(),
                  "Achats : " + (", ".join(dict.fromkeys(day["buys"])) or "aucun"),
                  "Amélioré : " + ("; ".join(notes.get("ameliore") or []) or "rien de noté"),
                  "Bloque : " + ("; ".join(notes.get("bloque") or []) or "rien"),
@@ -1170,17 +1187,19 @@ class Supervisor:
         # objectif (Alix, 25/12) : plus d'achat ni d'œuf qui ne serait pas remboursé avant les 5 milliards, déblocages compris
         left, after = self.hours_left(d.get("coinsAll"), (last or {}).get("real_h_since_last")) if self.hours_left else None, self.after_goal()
         # après (Alix, 25/12) : remboursé en moins de 72 h, déblocages compris, et plus aucun tirage (charms, œufs)
-        horizon = AFTER_PAYBACK_H if after else PAYBACK_H if left is None else min(PAYBACK_H, left)
+        # course (Alix, 26/12) : remboursé en moins de 72 h et avant les 15 milliards ; tirages par petits lots permis
+        cap = AFTER_PAYBACK_H if after or self.racing() else PAYBACK_H
+        horizon = cap if after or left is None else min(cap, left)
         self.paybacks = {o["id"]: o.get("payback_h") for o in opts}
         bought, craft_for, notes = [], None, []
         gates = {"eggs": False}
         for o in rank:
             k = o.get("kind")
             if k in ("tirage", "oeuf", "fusion", "forge", "bâtiment", "erreur"):
-                o["décision"] = self.spend_special(o, gates, override, left, after)
+                o["décision"] = self.spend_special(o, gates, override, left, after, cap)
                 continue
             pb_max = horizon            # règle d'autonomie du 22/12 : remboursé en moins de 24 h au gain prudent
-            if not (o.get("unlock") and left is None and not after or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
+            if not (o.get("unlock") and left is None and not after and not self.racing() or (o.get("payback_h") is not None and o["payback_h"] <= pb_max)):
                 o["décision"] = "pas rentable"
                 continue
             miss = o.get("missing") or []
@@ -1240,7 +1259,7 @@ class Supervisor:
         self.event("SPEND_ROUTINE", bought=rec["bought"], craft_for=craft_for, real_h=real, coins=d.get("coins"))
 
     @staticmethod
-    def spend_special(o, gates, override, left=None, after=False):
+    def spend_special(o, gates, override, left=None, after=False, cap=PAYBACK_H):
         """Multiplicateurs à espérance (règle d'Alix du 18/12) : décision sans achat direct."""
         k, why, pb = o.get("kind"), o.get("why"), o.get("payback_h")
         if k == "erreur":
@@ -1252,13 +1271,13 @@ class Supervisor:
         if k == "fusion":
             return "fusions faites par DVM à la table (gratuites)" if not why else str(why)
         if after:
-            return "plus de tirages après les 5 milliards"
+            return "plus de tirages en mode automatique"
         hatch = 0
         if k == "oeuf":
             import re as _re
             m = _re.search(r"couvaison (\d+) h", str(o.get("name")))
             hatch = int(m.group(1)) if m else 0
-        if pb is None or pb - hatch > PAYBACK_H or left is not None and pb > left:
+        if pb is None or pb - hatch > cap or left is not None and pb > left:
             return "pas rentable (espérance)"
         if k == "tirage":      # 24/12 : 30 charms par passage, 45 s de table à chaque tour ; le temps perdu coûte 10 à 15 fois le prix du charm
             return "par lots seulement (dvm_lot, taille choisie au simulateur) : le temps de table n'est pas dans ce remboursement"
@@ -1398,7 +1417,7 @@ class Supervisor:
             return self.buy(args[0], scout=True)
         expr = build(op, args)
         if self.after_goal() and op == "dvm_lot" and args != ["0"]:
-            self.event("DVM_CMD", op=op, result="refusé : plus de tirages après les 5 milliards")
+            self.event("DVM_CMD", op=op, result="refusé : plus de tirages en mode automatique")
             return "refusé"
         if op == "dvm_set" and args[0] != "field":
             self.settings[args[0]] = list(args[1:])     # réappliqués à chaque démarrage (réinjection, mise à jour du jeu)
@@ -1877,7 +1896,7 @@ class Supervisor:
             if t.get("status") != "à acheter":
                 continue
             cost = t.get("coins", 0)
-            if coins - cost < RESERVE or cost > MAX_SHARE * coins:
+            if coins - cost < RESERVE or cost > self.share() * coins:
                 continue
             if any((mats.get(k) or 0) < n for k, n in (t.get("items") or {}).items()):
                 continue

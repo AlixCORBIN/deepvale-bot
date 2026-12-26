@@ -222,6 +222,9 @@ services:
     networks: [brain_internal, egress_out]
     environment:
       TZ: ${TZ:-Europe/Paris}
+    volumes:
+      # Coupure de l'IA : le bot écrit ici le fichier OFF à la fin de la course ; le proxy se ferme tant qu'il existe (dossier à créer).
+      - ${DEEPVALE_RUNTIME:-./runtime}/chat_in/ia:/ia:ro
     read_only: true
     cap_drop: [ALL]
     security_opt:

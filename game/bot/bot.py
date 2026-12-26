@@ -29,6 +29,7 @@ import chatparse  # noqa: E402
 import chatgate  # noqa: E402  (guard/, lecture seule)
 import dvm  # noqa: E402
 import goal  # noqa: E402
+import race  # noqa: E402
 import longrun  # noqa: E402
 import progress  # noqa: E402
 import netwatch  # noqa: E402
@@ -185,7 +186,10 @@ class Bot:
         self.dvm.net_live = lambda: self.net is not None and self.net.live()
         # objectif du classement (Alix, 25/12) : à 5 milliards, vente, dépense, bilan, reprise du minage, sans IA (goal.py)
         self.goal = goal.Goal(self.dvm, BRIDGE, event, log, kill=dvm.kill_browser, mem=dvm.mem_share)
-        self.dvm.hours_left, self.dvm.after_goal, self.dvm.marks = self.goal.hours_left, self.goal.done, self.goal.marks
+        # puis la course aux 15 milliards (Alix, 26/12) : ses règles d'achat, la coupure de l'IA à l'arrivée (race.py)
+        self.race = race.Race(self.goal, self.dvm, BRIDGE, event, log)
+        self.dvm.hours_left = lambda total, per_h: (self.race if self.goal.done() else self.goal).hours_left(total, per_h)
+        self.dvm.after_goal, self.dvm.racing, self.dvm.marks, self.dvm.race_lines = self.race.auto, self.race.active, self.race.marks, self.race.lines
         # progress.json (format v2, COORDINATION.md) : fil indépendant, données exactes du client, pause et DVM compris.
         self.progress = progress.ProgressWriter(dvm.CDP(), BRIDGE, log)
         self.progress.start()
@@ -378,6 +382,7 @@ class Bot:
                "next_above": above[-1] if above else None, "gap_next": (above[-1][1] - mine) if above else None,
                "top": rows[:12]}
         write_json_atomic(os.path.join(BRIDGE, "leaderboard.json"), out)
+        self.race.record(out)
 
     def abort_reason(self):
         """Appelée par nav avant chaque pas : interrompt un trajet si on n'est plus en jeu,
@@ -1320,7 +1325,9 @@ class Bot:
     def tick(self):
         self.read_commands()
         self.goal.sample()
-        self.goal.daily()
+        if self.race.s["phase"] != "bilan":     # un seul générateur à la fois
+            self.goal.daily()
+        self.race.tick()
         if stop_requested():
             if self.dvm.active:
                 self.dvm.stop("STOP")

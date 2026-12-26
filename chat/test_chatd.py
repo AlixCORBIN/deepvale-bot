@@ -305,3 +305,44 @@ def test_une_seule_reponse_par_message(env):
     clk.t += 30
     b.feed(msg("RAVIER", "MON_BOT T'ES SOURD ?"))
     assert b.step() and len(calls) == 2
+
+
+def test_ia_coupee_l_agent_attend_puis_repart(env, monkeypatch):
+    chatd, tmp = env
+    off = tmp / "OFF"
+    off.write_text("x")
+    monkeypatch.setattr(chatd, "OFF_FILE", str(off))
+    waits = []
+
+    def sleep(s):
+        waits.append(s)
+        if len(waits) == 3:
+            off.unlink()
+    monkeypatch.setattr(chatd.time, "sleep", sleep)
+    monkeypatch.setattr(chatd, "call_claude", lambda *a, **k: pytest.fail("appel à Claude pendant la coupure"))
+    chatd.wait_on()
+    assert waits == [5, 5, 5]
+    chatd.wait_on()
+    assert len(waits) == 3
+
+
+def test_ia_coupee_pendant_que_l_agent_tourne(env, monkeypatch):
+    chatd, tmp = env
+    off, n = tmp / "OFF", []
+    monkeypatch.setattr(chatd, "OFF_FILE", str(off))
+
+    class Fini(Exception):
+        pass
+
+    def sleep(s):
+        n.append(s)
+        if len(n) == 2:
+            off.write_text("x")
+        if len(n) == 6:
+            raise Fini
+    monkeypatch.setattr(chatd.time, "sleep", sleep)
+    steps = []
+    monkeypatch.setattr(chatd.Agent, "step", lambda self: steps.append(1))
+    with pytest.raises(Fini):
+        chatd.main()
+    assert n == [1, 1, 5, 5, 5, 5] and len(steps) == 2

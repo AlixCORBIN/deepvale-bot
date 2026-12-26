@@ -55,3 +55,10 @@ def test_reprise_apres_la_depense(tmp_path):
 
 def test_cinq_relances_ratees_reste_en_erreur(tmp_path):
     assert run(tmp_path, cut="relances") == (503, "ERREUR : 5 relances de suite ont échoué, le bot n'essaie plus")
+
+
+def test_15_milliards_erreur_10_min_puis_normale_en_minant(tmp_path):
+    a = dict(goal="fini", billions=15, since=T - 400000)
+    assert run(tmp_path, hit=T - 1, **a) == run(tmp_path, hit=T - 599, **a) == (503, "ERREUR : 15 milliards atteints")
+    assert run(tmp_path, hit=T - 601, **a)[0] == 200
+    assert run(tmp_path, hit=T - 601, billions=None, goal="fini", since=T - 400000)[0] == 200

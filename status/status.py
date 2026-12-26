@@ -30,11 +30,11 @@ def check(now=None, path=PATH):
         with open(path, encoding="utf-8") as f:
             d = json.load(f)
         ts, mined, cut = float(d["ts"]), float(d["mined"]), d.get("cut")
-        hit, since = float(d.get("hit") or 0), float(d.get("since") or 0)
+        hit, since, billions = float(d.get("hit") or 0), float(d.get("since") or 0), int(d.get("billions") or 5)
     except (OSError, ValueError, KeyError, TypeError):
         return 503, "ERREUR : état du bot illisible"
     if 0 <= now - hit < GOAL_ALERT:
-        return 503, "ERREUR : 5 milliards atteints"
+        return 503, f"ERREUR : {billions} milliards atteints"
     if now - ts > MAX_SILENCE:
         return 503, f"ERREUR : le bot ne répond plus depuis {ago(now - ts)}"
     if cut:

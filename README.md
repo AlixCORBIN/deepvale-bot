@@ -68,7 +68,7 @@ cp .env.example .env              # adapter : dossier d'exécution, IP d'écoute
 cp CLAUDE.example.md CLAUDE.md    # mémoire du superviseur
 
 # Dossier d'exécution (DEEPVALE_RUNTIME, ./runtime par défaut)
-mkdir -p runtime/{bridge/status,secrets,data/chromium-profile,data/screenshots}
+mkdir -p runtime/{bridge/status,chat_in/ia,secrets,data/chromium-profile,data/screenshots}
 chmod 711 runtime/secrets
 printf 'VNC_PASSWORD=%s\n' "$(openssl rand -base64 6)" > runtime/secrets/vnc.env && chmod 600 runtime/secrets/vnc.env
 touch runtime/secrets/chat_extra.txt && chmod 644 runtime/secrets/chat_extra.txt   # mots interdits locaux

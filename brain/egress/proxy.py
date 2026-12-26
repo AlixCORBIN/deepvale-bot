@@ -4,6 +4,9 @@ Le conteneur deepvale-brain est sur un réseau Docker interne, sans route vers l
 chemin de sortie. Aucune requête HTTP en clair, aucun autre port que 443, aucun déchiffrement : le proxy relaie des
 octets chiffrés après avoir vérifié le nom d'hôte demandé. Chaque connexion acceptée ou refusée est journalisée
 (hôte et décision seulement).
+
+Coupure de l'IA : tant que le fichier EGRESS_OFF (/ia/OFF, écrit par le bot à la fin de la course) existe, le proxy n'écoute pas et
+coupe les connexions en cours ; ni un redémarrage ni un reboot n'y changent rien. Fichier supprimé : il se rouvre seul.
 """
 import asyncio
 import os
@@ -12,6 +15,8 @@ import time
 
 ALLOW_FILE = os.environ.get("EGRESS_ALLOW", "/etc/egress/allow.txt")
 PORT = int(os.environ.get("EGRESS_PORT", "3128"))
+OFF_FILE = os.environ.get("EGRESS_OFF", "/ia/OFF")
+CHECK_S = float(os.environ.get("EGRESS_CHECK_S", "5"))
 MAX_CONN = 64
 IDLE_S = 600
 
@@ -28,6 +33,11 @@ def load_allow():
 
 ALLOW = load_allow()
 _active = 0
+_open = set()            # connexions en cours, fermées d'un coup à la coupure
+
+
+def off():
+    return os.path.exists(OFF_FILE)
 
 
 def log(msg):
@@ -53,10 +63,12 @@ async def pipe(reader, writer):
 
 async def handle(reader, writer):
     global _active
-    if _active >= MAX_CONN:
+    up_w = None
+    if _active >= MAX_CONN or off():
         writer.close()
         return
     _active += 1
+    _open.add(writer)
     try:
         head = await asyncio.wait_for(reader.readuntil(b"\r\n\r\n"), 15)
         first = head.split(b"\r\n", 1)[0].decode("latin-1")
@@ -81,6 +93,7 @@ async def handle(reader, writer):
             await writer.drain()
             return
         log(f"accepté : {host}")
+        _open.add(up_w)
         writer.write(b"HTTP/1.1 200 Connection Established\r\n\r\n")
         await writer.drain()
         await asyncio.gather(pipe(reader, up_w), pipe(up_r, writer))
@@ -88,6 +101,8 @@ async def handle(reader, writer):
         pass
     finally:
         _active -= 1
+        _open.discard(writer)
+        _open.discard(up_w)
         try:
             writer.close()
         except Exception:
@@ -95,10 +110,22 @@ async def handle(reader, writer):
 
 
 async def main():
-    server = await asyncio.start_server(handle, "0.0.0.0", PORT, limit=16384)
-    log(f"proxy de sortie sur :{PORT}, hôtes autorisés : {', '.join(sorted(ALLOW))}")
-    async with server:
-        await server.serve_forever()
+    said = False
+    while True:
+        if off():
+            if not said:
+                log("IA coupée : aucune sortie tant que le repère existe")
+                said = True
+            await asyncio.sleep(CHECK_S)
+            continue
+        said = False
+        server = await asyncio.start_server(handle, "0.0.0.0", PORT, limit=16384)
+        log(f"proxy de sortie sur :{PORT}, hôtes autorisés : {', '.join(sorted(ALLOW))}")
+        while not off():
+            await asyncio.sleep(CHECK_S)
+        server.close()
+        for w in list(_open):
+            w.transport.abort()
 
 
 if __name__ == "__main__":

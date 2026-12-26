@@ -46,6 +46,7 @@ CLAUDE_BOT_MODEL = ENV("CHAT_CLAUDE_BOT_MODEL", "sonnet")   # conversations avec
 PERSONA = ENV("CHAT_PERSONA", "/chat/PERSONA.md")
 INPUTS = [p for p in ENV("CHAT_IN", "/chat_in/chat.jsonl,/chat_in/events.log").split(",") if p]
 OUT = ENV("CHAT_OUT", "/chat_out")
+OFF_FILE = ENV("CHAT_OFF_FILE", "/chat_in/ia/OFF")
 CLAUDE = ENV("CHAT_CLAUDE_CMD", "claude")
 WORKDIR = ENV("CHAT_WORKDIR", "/tmp/work")
 STATS = ENV("CHAT_STATS", "/chat_ctx/summary.json")
@@ -1382,7 +1383,21 @@ def prune_drafts(days=7):
             pass
 
 
+def ia_off():
+    """Repère écrit par le bot à la fin de la course (Alix, 26/12) : l'agent ne lit plus rien et n'appelle plus Claude, même après un reboot."""
+    return os.path.exists(OFF_FILE)
+
+
+def wait_on():
+    if ia_off():
+        log("IA coupée : agent à l'arrêt tant que le repère existe")
+        while ia_off():
+            time.sleep(5)
+        log("repère supprimé : l'agent repart")
+
+
 def main():
+    wait_on()
     if not PSEUDO:
         log("CHAT_PSEUDO absent : l'agent lit le chat mais ne répond à personne")
     agent = Agent()
@@ -1398,6 +1413,9 @@ def main():
     agent.save()
     last_save = last_prune = last_events = 0
     while True:
+        if ia_off():
+            agent.save()
+            return main()               # attend, puis repart de zéro : les messages lus pendant la coupure ne sont pas rattrapés
         for m in tail.new():
             agent.feed(m)
         if time.time() - last_events > 5:

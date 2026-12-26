@@ -823,7 +823,7 @@ def test_etat_du_minage_pour_la_surveillance():
     sup.cdp.eval = lambda js, **k: next(vals)
     t = 5_000_000.0
     sup.mine_state(now=t)
-    assert lire() == {"ts": t, "mined": 0.0, "n": 100, "cut": None, "goal": None, "hit": None, "since": None}
+    assert lire() == {"ts": t, "mined": 0.0, "n": 100, "cut": None, "goal": None, "hit": None, "since": None, "billions": None}
     sup.mine_state(now=t + 5)                                # trop tôt : rien
     sup.mine_state(now=t + 30)
     assert lire()["mined"] == 0.0
@@ -831,11 +831,11 @@ def test_etat_du_minage_pour_la_surveillance():
     assert lire()["mined"] == t + 60
     sup.admin_stop("x")
     sup.mine_state(now=t + 90)                               # page illisible : l'heure du dernier cristal reste
-    assert lire() == {"ts": t + 90, "mined": t + 60, "n": 250, "cut": "admin", "goal": None, "hit": None, "since": None}
+    assert lire() == {"ts": t + 90, "mined": t + 60, "n": 250, "cut": "admin", "goal": None, "hit": None, "since": None, "billions": None}
     sup2 = dvm.Supervisor(d, lambda k, **kw: None, lambda m: None, cdp=FakeCDP([]))
     sup2.cdp.eval = lambda js, **k: 250
     sup2.mine_state(cut="stop", now=t + 120)                 # après un redémarrage : rien n'est oublié
-    assert lire() == {"ts": t + 120, "mined": t + 60, "n": 250, "cut": "stop", "goal": None, "hit": None, "since": None}
+    assert lire() == {"ts": t + 120, "mined": t + 60, "n": 250, "cut": "stop", "goal": None, "hit": None, "since": None, "billions": None}
 
 
 def test_expulsion_vue_une_seule_fois():
