@@ -5,6 +5,18 @@ quête rendue. Les 20 dernières analyses, la plus récente en premier. Chiffres
 
 
 
+## 2026-12-26 12:55 : course aux 15 milliards, classement avec le nouvel équipement (Obsidian Shelf, sans totem)
+Simulateur mécanique, **non mesuré** : 143,7 M/h avec le meilleur jeu (défi, HAWK EYE +6, BRUTE FANG +6 et +5 x4, VIOLET STAR +1 x3), 9 COINS en vente. Tour 23,5 s, dont 9 s hors champ.
+| Levier | Gain simulé | État |
+|---|---|---|
+| 1 totem / 3 totems | +28 % / +57 % | bois seulement dans des champs interdits ; ni quête, ni coffre, ni boutique : fermé |
+| Vente instantanée | +16 % | 2,9 s de calcul du jeu par sac (bonus refait à chaque cristal) ; correctif côté dev seulement. Banc : ranger les compagnons portés en tête ne change rien (2,87 µs par cristal) |
+| 10e COINS FROM CRYSTAL (`optPlein`, ac-109) | +6,4 %, environ 2,4 h de moins jusqu'à 15 milliards | macro prête ; essai du sac trop plein à la vente, puis tirages jusqu'au 10e et pas plus (1 pour 14.000, un tirage coûte 1.000 pièces et surtout du temps : 7.800 par heure sans miner) |
+| Défi de Pip refait | score +7 %, gain +1,5 à +3,5 % | dès la reprise |
+| 1 s de moins hors champ | +3,3 % | à chercher |
+| Gros lot de charms fixe (9.500 à 40.000) | neutre : -0,9 à +1,0 h sur 69 h | écarté |
+| VOLCANO HEART, MAPLE SEAL, convoyeur 59, sac plus grand | 0 ou moins | écartés |
+
 ## Classement des gains (chantier, phase 4, 2026-12-23 07:15)
 Gains simulés puis corrigés par trois critiques indépendantes, **non mesurés** sauf mention. Ils ne s'additionnent pas tous.
 Sur 3,9 h de minage (23/12, 01:00 à 07:00) : 18,7 ± 1,5 M/h réels contre 20,7 simulés, donc un simulateur trop optimiste d'environ 10 %. Recalé le 24/12 : 74,4 simulés contre 69,0 réels sur 13 h (Obsidian Shelf), 40,0 contre 42,0 ± 2,6 (Charred Grove). Le 25/12 : 138 simulés contre 132,8 ± 8,2 réels (Obsidian Shelf).
